@@ -1,0 +1,64 @@
+services:
+  # --- Baza SQL (PostgreSQL) ---
+  postgres:
+    image: postgres:16-alpine # Lekka wersja najnowszego Postgresa
+    container_name: assetfolio-postgres
+    ports:
+      - "5432:5432" # Udostępnia port bazy na zewnątrz kontenera
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD} 
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data # Trwałość danych (żeby nie znikały po restarcie)
+    networks:
+      - asset-network
+
+  # --- GUI do SQL (pgAdmin) ---
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: assetfolio-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "5050:80" # Dostęp przez przeglądarkę na porcie 5050
+    depends_on:
+      - postgres
+    networks:
+      - asset-network
+
+  # --- Baza NoSQL (DynamoDB Local) ---
+  dynamodb-local:
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    image: "amazon/dynamodb-local:latest"
+    container_name: assetfolio-dynamodb
+    user: root
+    ports:
+      - "8000:8000"
+    volumes:
+      - "./docker/dynamodb:/home/dynamodblocal/data"
+    working_dir: /home/dynamodblocal
+    networks:
+      - asset-network
+
+  # --- GUI do DynamoDB (DynamoDB Admin) ---
+  dynamodb-admin:
+    image: aaronshaf/dynamodb-admin
+    container_name: assetfolio-dynamodb-admin
+    ports:
+      - "8001:8001"
+    environment:
+      DYNAMO_ENDPOINT: "http://dynamodb-local:8000"
+      AWS_REGION: "eu-central-1"
+    depends_on:
+      - dynamodb-local
+    networks:
+      - asset-network
+
+volumes:
+  postgres_data:
+
+networks:
+  asset-network:
+    driver: bridge
