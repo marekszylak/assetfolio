@@ -6,20 +6,53 @@
 
 generator client {
   provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-// ... reszta Twoich modeli (User itp.)
-
-// To jest definicja tabeli w bazie danych
 model User {
-  id        String   @id @default(uuid()) // Klucz główny, generowany automatycznie
-  email     String   @unique
+  id         String     @id @default(uuid())
+  email      String     @unique
+  cognitoSub String?    @unique
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  portfolios Portfolio[]
+}
+
+model Portfolio {
+  id        String   @id @default(uuid())
+  name      String
+  userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Tutaj w przyszłości dodamy relację do portfeli
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assets Asset[]
+}
+
+enum AssetType {
+  STOCK
+  CRYPTO
+  CASH
+  METAL
+}
+
+model Asset {
+  id          String    @id @default(uuid())
+  portfolioId String
+  type        AssetType
+  symbol      String
+  amount      Decimal   @db.Decimal(18, 8)
+  currency    String    @default("USD")
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
 }

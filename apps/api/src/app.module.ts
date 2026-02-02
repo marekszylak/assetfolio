@@ -6,11 +6,14 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { PortfoliosModule } from './portfolios/portfolios.module';
+import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
+    PrismaModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: [
@@ -19,6 +22,7 @@ import { UsersModule } from './users/users.module';
       ],
     }),
     AuthModule,
+    PortfoliosModule,
     UsersModule,
   ],
   controllers: [AppController],

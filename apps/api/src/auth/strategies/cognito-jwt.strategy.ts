@@ -3,10 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { passportJwtSecret } from 'jwks-rsa';
 import { ExtractJwt, Strategy, StrategyOptions } from 'passport-jwt';
+import { AuthService } from '../auth.service';
 
 /**
- * Payload z JWT wystawionego przez AWS Cognito (ID Token).
- * sub = Cognito User ID (UUID), email może być w payloadzie lub w claims.
+ * Payload from JWT issued by AWS Cognito (ID Token).
+ * sub = Cognito User ID (UUID), email may be in payload or claims.
  */
 export interface CognitoJwtPayload {
   sub: string;
@@ -21,7 +22,7 @@ export interface CognitoJwtPayload {
 
 @Injectable()
 export class CognitoJwtStrategy extends PassportStrategy(Strategy, 'cognito-jwt') {
-  constructor(config: ConfigService) {
+  constructor(config: ConfigService, private authService: AuthService) {
     const region = config.get<string>('AWS_COGNITO_REGION');
     const userPoolId = config.get<string>('AWS_COGNITO_USER_POOL_ID');
     const clientId = config.get<string>('AWS_COGNITO_CLIENT_ID');
@@ -52,13 +53,20 @@ export class CognitoJwtStrategy extends PassportStrategy(Strategy, 'cognito-jwt'
     super(options);
   }
 
-  validate(payload: CognitoJwtPayload): { sub: string; email?: string } {
+  async validate(payload: CognitoJwtPayload): Promise<{
+    sub: string;
+    email?: string;
+    userId: string;
+  }> {
     if (payload.token_use && payload.token_use !== 'id') {
       throw new UnauthorizedException('Use ID token for authentication');
     }
+    const email = payload.email ?? payload['cognito:username'] ?? '';
+    const user = await this.authService.syncUser(payload.sub, email);
     return {
       sub: payload.sub,
-      email: payload.email ?? payload['cognito:username'],
+      email,
+      userId: user.id,
     };
   }
 }

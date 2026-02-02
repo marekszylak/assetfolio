@@ -1,100 +1,112 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useGetUsersQuery } from '@/store/apiSlice';
-import { useAuth } from '@/contexts/AuthContext';
+
+import { useState } from 'react';
 import {
-  Box,
-  Container,
-  Typography,
-  Card,
-  CardContent,
-  Grid,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  Alert,
-  CircularProgress,
-  AppBar,
-  Toolbar,
-  Button,
-} from '@mui/material';
-import PeopleIcon from '@mui/icons-material/People';
-import LogoutIcon from '@mui/icons-material/Logout';
+  useGetPortfoliosQuery,
+  useCreatePortfolioMutation,
+  useDeletePortfolioMutation,
+  useAddAssetMutation,
+  useDeleteAssetMutation,
+  type Portfolio,
+} from '@/store/apiSlice';
+import {
+  DashboardAppBar,
+  CreatePortfolioDialog,
+  ManagePortfolioDialog,
+  PortfolioList,
+} from '@/components/dashboard';
+import { DEFAULT_ASSET_FORM, type AssetFormState } from '@/components/dashboard/AssetForm';
+import { Box, Container, Typography, Button, CircularProgress } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 
 export default function DashboardPage() {
-  const router = useRouter();
-  const { signOut } = useAuth();
-  const { data: users, error, isLoading } = useGetUsersQuery();
+  const { data: portfolios, isLoading, error } = useGetPortfoliosQuery();
+  const [createPortfolio, { isLoading: isCreating }] = useCreatePortfolioMutation();
+  const [deletePortfolio] = useDeletePortfolioMutation();
+  const [addAsset, { isLoading: isAdding }] = useAddAssetMutation();
+  const [deleteAsset] = useDeleteAssetMutation();
 
-  const handleLogout = async () => {
-    await signOut();
-    router.replace('/login');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selectedPortfolio, setSelectedPortfolio] = useState<Portfolio | null>(null);
+  const [assetForm, setAssetForm] = useState<AssetFormState>(DEFAULT_ASSET_FORM);
+
+  const handleCreatePortfolio = async (name: string) => {
+    await createPortfolio({ name });
   };
 
-  if (isLoading) return (
-    <Box display="flex" justifyContent="center" mt={10}><CircularProgress /></Box>
-  );
+  const handleDeletePortfolio = async (id: string) => {
+    if (!confirm('Delete this portfolio?')) return;
+    await deletePortfolio(id);
+    if (selectedPortfolio?.id === id) setSelectedPortfolio(null);
+  };
+
+  const handleAddAsset = async (
+    params: Parameters<typeof addAsset>[0]
+  ) => {
+    await addAsset(params);
+  };
+
+  const handleDeleteAsset = async (portfolioId: string, assetId: string) => {
+    if (!confirm('Delete this asset?')) return;
+    await deleteAsset({ portfolioId, assetId });
+  };
+
+  const handleCloseManage = () => {
+    setSelectedPortfolio(null);
+    setAssetForm(DEFAULT_ASSET_FORM);
+  };
+
+  if (isLoading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh">
+        <CircularProgress />
+      </Box>
+    );
+  }
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar sx={{ justifyContent: 'space-between' }}>
-          <Typography variant="h6">AssetFolio</Typography>
-          <Button color="inherit" startIcon={<LogoutIcon />} onClick={handleLogout}>
-            Wyloguj
-          </Button>
-        </Toolbar>
-      </AppBar>
+      <DashboardAppBar />
+
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-        <Typography variant="h4" gutterBottom sx={{ fontWeight: 'bold' }}>
-          AssetFolio Overview
-        </Typography>
+        <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+          <Typography variant="h4" sx={{ fontWeight: 'bold' }}>
+            My portfolios
+          </Typography>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setCreateOpen(true)}
+            disabled={isCreating}
+          >
+            New portfolio
+          </Button>
+        </Box>
 
-      <Grid container spacing={3}>
-        {/* Widżet statystyk */}
-        <Grid size={{ xs:12, md:4 }}>
-          <Card sx={{ bgcolor: 'primary.main', color: 'white' }}>
-            <CardContent>
-              <Box display="flex" alignItems="center">
-                <PeopleIcon sx={{ mr: 1 }} />
-                <Typography variant="h6">Total Users</Typography>
-              </Box>
-              <Typography variant="h3">{users?.length || 0}</Typography>
-            </CardContent>
-          </Card>
-        </Grid>
+        <PortfolioList
+          portfolios={portfolios ?? []}
+          error={error}
+          onCreateClick={() => setCreateOpen(true)}
+          onManage={setSelectedPortfolio}
+          onDelete={handleDeletePortfolio}
+        />
+      </Container>
 
-        {/* Lista użytkowników z bazy */}
-        <Grid size={{ xs:12 }}>
-          <TableContainer component={Paper}>
-            <Typography variant="h6" sx={{ p: 2 }}>System Users</Typography>
-            {error && <Alert severity="error">Błąd połączenia z API!</Alert>}
-            <Table>
-              <TableHead>
-                <TableRow sx={{ bgcolor: 'grey.100' }}>
-                  <TableCell><strong>ID</strong></TableCell>
-                  <TableCell><strong>Email</strong></TableCell>
-                  <TableCell><strong>Created At</strong></TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {users?.map((user) => (
-                  <TableRow key={user.id} hover>
-                    <TableCell>{user.id.slice(0, 8)}...</TableCell>
-                    <TableCell>{user.email}</TableCell>
-                    <TableCell>{new Date(user.createdAt).toLocaleDateString()}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Grid>
-      </Grid>
-    </Container>
+      <CreatePortfolioDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreate={handleCreatePortfolio}
+      />
+
+      <ManagePortfolioDialog
+        portfolio={selectedPortfolio}
+        onClose={handleCloseManage}
+        onAddAsset={handleAddAsset}
+        onDeleteAsset={handleDeleteAsset}
+        assetForm={assetForm}
+        onAssetFormChange={setAssetForm}
+        isAdding={isAdding}
+      />
     </>
   );
 }

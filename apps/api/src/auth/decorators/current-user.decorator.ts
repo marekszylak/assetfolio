@@ -3,6 +3,7 @@ import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 export interface JwtUser {
   sub: string;
   email?: string;
+  userId: string;
 }
 
 export const CurrentUser = createParamDecorator(

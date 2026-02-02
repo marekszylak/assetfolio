@@ -5,8 +5,8 @@ import type { JwtUser } from './decorators/current-user.decorator';
 @Controller('auth')
 export class AuthController {
   /**
-   * Zwraca dane użytkownika z tokena JWT (Cognito).
-   * Endpoint chroniony – wymaga nagłówka Authorization: Bearer <id_token>.
+   * Returns user data from JWT token (Cognito).
+   * Protected endpoint – requires Authorization: Bearer <id_token> header.
    */
   @Get('me')
   me(@CurrentUser() user: JwtUser): JwtUser {
