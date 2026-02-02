@@ -1,13 +1,16 @@
 'use client';
-import { AppRouterCacheProvider } from '@mui/material-nextjs/v14-appRouter'; // Dodaj to
+import '@/lib/auth-config';
+import { AppRouterCacheProvider } from '@mui/material-nextjs/v14-appRouter';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import StoreProvider from '@/store/StoreProvider';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthGuard } from '@/components/AuthGuard';
 // import type { Metadata } from "next";
 
 // export const metadata: Metadata = {
 //   title: "AssetFolio",
-//   description: "Created by pan Kara",
+//   description: "Created by Marek Szylak",
 // };
 
 const theme = createTheme({
@@ -18,18 +21,20 @@ const theme = createTheme({
   },
 });
 
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pl">
       <body>
         <StoreProvider>
-          {/* To jest klucz do naprawy błędu Hydracji - żeby stylować komponenty w Next.js */}
-          <AppRouterCacheProvider>
-            <ThemeProvider theme={theme}>
-              <CssBaseline />
-              {children}
-            </ThemeProvider>
-          </AppRouterCacheProvider>
+          <AuthProvider>
+            <AppRouterCacheProvider>
+              <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <AuthGuard>{children}</AuthGuard>
+              </ThemeProvider>
+            </AppRouterCacheProvider>
+          </AuthProvider>
         </StoreProvider>
       </body>
     </html>

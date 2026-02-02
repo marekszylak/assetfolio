@@ -1,36 +1,58 @@
 'use client';
+import { useRouter } from 'next/navigation';
 import { useGetUsersQuery } from '@/store/apiSlice';
-import { 
-  Box, 
-  Container, 
-  Typography, 
-  Card, 
-  CardContent, 
-  Grid, 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableContainer, 
-  TableHead, 
-  TableRow, 
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  Box,
+  Container,
+  Typography,
+  Card,
+  CardContent,
+  Grid,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   Paper,
   Alert,
-  CircularProgress
+  CircularProgress,
+  AppBar,
+  Toolbar,
+  Button,
 } from '@mui/material';
 import PeopleIcon from '@mui/icons-material/People';
+import LogoutIcon from '@mui/icons-material/Logout';
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const { signOut } = useAuth();
   const { data: users, error, isLoading } = useGetUsersQuery();
+
+  const handleLogout = async () => {
+    await signOut();
+    router.replace('/login');
+  };
 
   if (isLoading) return (
     <Box display="flex" justifyContent="center" mt={10}><CircularProgress /></Box>
   );
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Typography variant="h4" gutterBottom sx={{ fontWeight: 'bold' }}>
-        AssetFolio Overview
-      </Typography>
+    <>
+      <AppBar position="static">
+        <Toolbar sx={{ justifyContent: 'space-between' }}>
+          <Typography variant="h6">AssetFolio</Typography>
+          <Button color="inherit" startIcon={<LogoutIcon />} onClick={handleLogout}>
+            Wyloguj
+          </Button>
+        </Toolbar>
+      </AppBar>
+      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+        <Typography variant="h4" gutterBottom sx={{ fontWeight: 'bold' }}>
+          AssetFolio Overview
+        </Typography>
 
       <Grid container spacing={3}>
         {/* Widżet statystyk */}
@@ -73,5 +95,6 @@ export default function DashboardPage() {
         </Grid>
       </Grid>
     </Container>
+    </>
   );
 }
