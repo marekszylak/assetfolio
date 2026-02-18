@@ -9,6 +9,7 @@ import {
   TextField,
   Button,
 } from '@mui/material';
+import { useTranslation } from '@/hooks/useTranslation';
 
 interface CreatePortfolioDialogProps {
   open: boolean;
@@ -17,6 +18,7 @@ interface CreatePortfolioDialogProps {
 }
 
 export function CreatePortfolioDialog({ open, onClose, onCreate }: CreatePortfolioDialogProps) {
+  const { t } = useTranslation();
   const [name, setName] = useState('');
 
   const handleCreate = async () => {
@@ -33,11 +35,11 @@ export function CreatePortfolioDialog({ open, onClose, onCreate }: CreatePortfol
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
-      <DialogTitle>New portfolio</DialogTitle>
+      <DialogTitle>{t('newPortfolioTitle')}</DialogTitle>
       <DialogContent>
         <TextField
           autoFocus
-          label="Portfolio name"
+          label={t('portfolioNameLabel')}
           fullWidth
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -46,9 +48,9 @@ export function CreatePortfolioDialog({ open, onClose, onCreate }: CreatePortfol
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose}>Cancel</Button>
+        <Button onClick={handleClose}>{t('cancel')}</Button>
         <Button onClick={handleCreate} variant="contained" disabled={!name.trim()}>
-          Create
+          {t('create')}
         </Button>
       </DialogActions>
     </Dialog>

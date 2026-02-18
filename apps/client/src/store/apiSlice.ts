@@ -18,10 +18,44 @@ export interface Asset {
   type: AssetType;
   symbol: string;
   amount: string;
-  currency: string;
+  purchaseDate: string;
   description?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SymbolInfo {
+  symbol: string;
+  name: string;
+}
+
+export interface QuoteResult {
+  symbol: string;
+  price: number;
+  currency: string;
+}
+
+export interface PortfolioValueItem {
+  id: string;
+  type: AssetType;
+  symbol: string;
+  amount: number;
+  price: number;
+  value: number;
+  currency: string;
+}
+
+export interface PortfolioValue {
+  portfolioId: string;
+  totalValue: number;
+  currency: string;
+  items: PortfolioValueItem[];
+}
+
+export interface ExchangeRate {
+  from: string;
+  to: string;
+  rate: number;
 }
 
 export const apiSlice = createApi({
@@ -45,6 +79,8 @@ export const apiSlice = createApi({
     getAuthMe: builder.query<{ sub: string; email?: string; userId: string }, void>({
       query: () => '/auth/me',
     }),
+
+    // --- Portfolios ---
     getPortfolios: builder.query<Portfolio[], void>({
       query: () => '/portfolios',
       providesTags: ['Portfolios'],
@@ -59,6 +95,16 @@ export const apiSlice = createApi({
         method: 'POST',
         body,
       }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data: newPortfolio } = await queryFulfilled;
+          dispatch(
+            apiSlice.util.updateQueryData('getPortfolios', undefined, (draft) => {
+              draft.push(newPortfolio);
+            }),
+          );
+        } catch {}
+      },
       invalidatesTags: ['Portfolios'],
     }),
     updatePortfolio: builder.mutation<Portfolio, { id: string; name: string }>({
@@ -74,8 +120,23 @@ export const apiSlice = createApi({
         url: `/portfolios/${id}`,
         method: 'DELETE',
       }),
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          apiSlice.util.updateQueryData('getPortfolios', undefined, (draft) => {
+            const idx = draft.findIndex((p) => p.id === id);
+            if (idx !== -1) draft.splice(idx, 1);
+          }),
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patch.undo();
+        }
+      },
       invalidatesTags: ['Portfolios'],
     }),
+
+    // --- Assets ---
     addAsset: builder.mutation<
       Asset,
       {
@@ -83,7 +144,7 @@ export const apiSlice = createApi({
         type: AssetType;
         symbol: string;
         amount: number;
-        currency?: string;
+        purchaseDate?: string;
         description?: string;
       }
     >({
@@ -92,14 +153,115 @@ export const apiSlice = createApi({
         method: 'POST',
         body,
       }),
-      invalidatesTags: (_r, _e, { portfolioId }) => ['Portfolios', { type: 'Portfolio', id: portfolioId }],
+      async onQueryStarted({ portfolioId }, { dispatch, queryFulfilled }) {
+        try {
+          const { data: newAsset } = await queryFulfilled;
+          dispatch(
+            apiSlice.util.updateQueryData('getPortfolios', undefined, (draft) => {
+              const portfolio = draft.find((p) => p.id === portfolioId);
+              if (portfolio) portfolio.assets.push(newAsset);
+            }),
+          );
+        } catch {}
+      },
+      invalidatesTags: (_r, _e, { portfolioId }) => [
+        'Portfolios',
+        { type: 'Portfolio', id: portfolioId },
+      ],
+    }),
+    updateAsset: builder.mutation<
+      Asset,
+      {
+        portfolioId: string;
+        assetId: string;
+        type?: AssetType;
+        symbol?: string;
+        amount?: number;
+        purchaseDate?: string;
+        description?: string;
+      }
+    >({
+      query: ({ portfolioId, assetId, ...body }) => ({
+        url: `/portfolios/${portfolioId}/assets/${assetId}`,
+        method: 'PATCH',
+        body,
+      }),
+      async onQueryStarted({ portfolioId, assetId, ...body }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          apiSlice.util.updateQueryData('getPortfolios', undefined, (draft) => {
+            const portfolio = draft.find((p) => p.id === portfolioId);
+            if (portfolio) {
+              const asset = portfolio.assets.find((a) => a.id === assetId);
+              if (asset) Object.assign(asset, body, { amount: String(body.amount) });
+            }
+          }),
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patch.undo();
+        }
+      },
+      invalidatesTags: (_r, _e, { portfolioId }) => [
+        'Portfolios',
+        { type: 'Portfolio', id: portfolioId },
+      ],
     }),
     deleteAsset: builder.mutation<void, { portfolioId: string; assetId: string }>({
       query: ({ portfolioId, assetId }) => ({
         url: `/portfolios/${portfolioId}/assets/${assetId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: (_r, _e, { portfolioId }) => ['Portfolios', { type: 'Portfolio', id: portfolioId }],
+      async onQueryStarted({ portfolioId, assetId }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          apiSlice.util.updateQueryData('getPortfolios', undefined, (draft) => {
+            const portfolio = draft.find((p) => p.id === portfolioId);
+            if (portfolio) {
+              const idx = portfolio.assets.findIndex((a) => a.id === assetId);
+              if (idx !== -1) portfolio.assets.splice(idx, 1);
+            }
+          }),
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patch.undo();
+        }
+      },
+      invalidatesTags: (_r, _e, { portfolioId }) => [
+        'Portfolios',
+        { type: 'Portfolio', id: portfolioId },
+      ],
+    }),
+
+    // --- Auth ---
+    deleteAccount: builder.mutation<{ deleted: boolean }, void>({
+      query: () => ({
+        url: '/auth/account',
+        method: 'DELETE',
+      }),
+    }),
+
+    // --- Pricing ---
+    searchSymbols: builder.query<SymbolInfo[], { type: AssetType; search: string }>({
+      query: ({ type, search }) =>
+        `/pricing/symbols?type=${type}&search=${encodeURIComponent(search)}`,
+    }),
+    getBatchQuotes: builder.mutation<
+      Record<string, QuoteResult>,
+      { assets: { type: AssetType; symbol: string }[] }
+    >({
+      query: (body) => ({
+        url: '/pricing/quotes',
+        method: 'POST',
+        body,
+      }),
+    }),
+    getPortfolioValue: builder.query<PortfolioValue, string>({
+      query: (portfolioId) => `/pricing/portfolio-value/${portfolioId}`,
+    }),
+    getExchangeRate: builder.query<ExchangeRate, { from: string; to: string }>({
+      query: ({ from, to }) => `/pricing/exchange-rate?from=${from}&to=${to}`,
     }),
   }),
 });
@@ -113,5 +275,11 @@ export const {
   useUpdatePortfolioMutation,
   useDeletePortfolioMutation,
   useAddAssetMutation,
+  useUpdateAssetMutation,
   useDeleteAssetMutation,
+  useDeleteAccountMutation,
+  useSearchSymbolsQuery,
+  useGetBatchQuotesMutation,
+  useGetPortfolioValueQuery,
+  useGetExchangeRateQuery,
 } = apiSlice;

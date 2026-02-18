@@ -5,14 +5,16 @@ Next.js frontend for the Assetfolio portfolio management application.
 ## Features
 
 - **Auth**: AWS Amplify + Cognito (email/password, Google OAuth)
-- **Dashboard**: List portfolios, create/edit/delete portfolios and assets
+- **Dashboard**: Portfolios list, create/edit/delete portfolios and assets
+- **Asset Form**: MUI Autocomplete with symbol search from pricing API
+- **Allocation Chart**: D3 pie chart showing all assets by value
 - **State**: Redux Toolkit + RTK Query (API calls with auth token)
 
 ## Tech Stack
 
-- Next.js 16 (App Router)
-- React 19
+- Next.js 16 (App Router), React 19
 - MUI (Material UI)
+- D3.js (pie chart)
 - AWS Amplify
 - Redux Toolkit, RTK Query
 
@@ -22,9 +24,9 @@ Set in root `.env`; Next.js exposes `NEXT_PUBLIC_*` via `next.config.ts`:
 
 | Variable | Description |
 |----------|-------------|
-| `NEXT_PUBLIC_API_URL` | API base URL (e.g. http://localhost:4000) |
-| `NEXT_PUBLIC_APP_URL` | App URL (e.g. http://localhost:3000) |
-| `NEXT_PUBLIC_AWS_COGNITO_*` | Cognito config (region, user pool, client ID, domain) |
+| `NEXT_PUBLIC_API_URL` | API base URL |
+| `NEXT_PUBLIC_APP_URL` | App URL |
+| `NEXT_PUBLIC_AWS_COGNITO_*` | Cognito config |
 
 ## Scripts
 
@@ -45,14 +47,15 @@ src/
 │   └── login/        # Login page
 ├── components/       # UI components
 │   ├── AuthGuard.tsx
-│   └── dashboard/    # Portfolio & asset components
+│   └── dashboard/    # Portfolio, asset, chart components
 ├── constants/        # e.g. assetTypes
 ├── contexts/         # AuthContext
+├── hooks/            # useDashboard
 ├── lib/              # auth-config
 └── store/            # Redux store, apiSlice, StoreProvider
 ```
 
 ## Routes
 
-- `/` – Dashboard (protected)
+- `/` – Dashboard with allocation chart (protected)
 - `/login` – Login (redirects to `/` if authenticated)

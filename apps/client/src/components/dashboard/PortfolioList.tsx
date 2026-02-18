@@ -1,9 +1,10 @@
 'use client';
 
-import { Box, Typography, Card, CardContent, Button, Grid, Alert } from '@mui/material';
+import { Box, Typography, Card, CardContent, Button, Grid, Alert, Fade } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { PortfolioCard } from './PortfolioCard';
+import { useTranslation } from '@/hooks/useTranslation';
 import type { Portfolio } from '@/store/apiSlice';
 
 interface PortfolioListProps {
@@ -21,40 +22,44 @@ export function PortfolioList({
   onManage,
   onDelete,
 }: PortfolioListProps) {
+  const { t } = useTranslation();
+
   return (
     <Box>
       {Boolean(error) && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          API connection error
+          {t('portfolioApiError')}
         </Alert>
       )}
 
       {!portfolios.length ? (
         <Card>
-          <CardContent sx={{ textAlign: 'center', py: 6 }}>
-            <AccountBalanceWalletIcon sx={{ fontSize: 64, color: 'grey.400', mb: 2 }} />
+          <CardContent sx={{ textAlign: 'center', py: 8 }}>
+            <AccountBalanceWalletIcon sx={{ fontSize: 72, color: 'grey.300', mb: 2 }} />
             <Typography variant="h6" color="text.secondary">
-              You don&apos;t have any portfolios yet
+              {t('portfolioEmpty')}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Create your first portfolio and add assets (stocks, crypto, cash, metals)
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 3, maxWidth: 400, mx: 'auto' }}>
+              {t('portfolioEmptyHint')}
             </Typography>
             <Button
               variant="contained"
               startIcon={<AddIcon />}
               onClick={onCreateClick}
-              sx={{ mt: 3 }}
+              size="large"
             >
-              Create portfolio
+              {t('portfolioCreate')}
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <Grid container spacing={3}>
-          {portfolios.map((p) => (
-            <Grid size={{ xs: 12 }} key={p.id}>
-              <PortfolioCard portfolio={p} onManage={onManage} onDelete={onDelete} />
-            </Grid>
+        <Grid container spacing={2}>
+          {portfolios.map((p, i) => (
+            <Fade in key={p.id} timeout={300 + i * 80}>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <PortfolioCard portfolio={p} onManage={onManage} onDelete={onDelete} />
+              </Grid>
+            </Fade>
           ))}
         </Grid>
       )}

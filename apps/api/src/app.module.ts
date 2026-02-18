@@ -4,11 +4,12 @@ import { APP_GUARD } from '@nestjs/core';
 import { resolve } from 'path';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AssetsModule } from './assets/assets.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PortfoliosModule } from './portfolios/portfolios.module';
+import { PricingModule } from './pricing/pricing.module';
 import { PrismaModule } from './prisma/prisma.module';
-import { PrismaService } from './prisma/prisma.service';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -23,12 +24,13 @@ import { UsersModule } from './users/users.module';
     }),
     AuthModule,
     PortfoliosModule,
+    AssetsModule,
+    PricingModule,
     UsersModule,
   ],
   controllers: [AppController],
   providers: [
     AppService,
-    PrismaService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })

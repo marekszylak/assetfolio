@@ -1,93 +1,90 @@
 'use client';
 
-import { useState } from 'react';
+import { useDashboard } from '@/hooks/useDashboard';
 import {
-  useGetPortfoliosQuery,
-  useCreatePortfolioMutation,
-  useDeletePortfolioMutation,
-  useAddAssetMutation,
-  useDeleteAssetMutation,
-  type Portfolio,
-} from '@/store/apiSlice';
-import {
+  AllocationPieChart,
   DashboardAppBar,
   CreatePortfolioDialog,
   ManagePortfolioDialog,
   PortfolioList,
 } from '@/components/dashboard';
-import { DEFAULT_ASSET_FORM, type AssetFormState } from '@/components/dashboard/AssetForm';
-import { Box, Container, Typography, Button, CircularProgress } from '@mui/material';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Box, Container, Typography, Button, CircularProgress, Fade } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import { useTranslation } from '@/hooks/useTranslation';
 
 export default function DashboardPage() {
-  const { data: portfolios, isLoading, error } = useGetPortfoliosQuery();
-  const [createPortfolio, { isLoading: isCreating }] = useCreatePortfolioMutation();
-  const [deletePortfolio] = useDeletePortfolioMutation();
-  const [addAsset, { isLoading: isAdding }] = useAddAssetMutation();
-  const [deleteAsset] = useDeleteAssetMutation();
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [selectedPortfolio, setSelectedPortfolio] = useState<Portfolio | null>(null);
-  const [assetForm, setAssetForm] = useState<AssetFormState>(DEFAULT_ASSET_FORM);
-
-  const handleCreatePortfolio = async (name: string) => {
-    await createPortfolio({ name });
-  };
-
-  const handleDeletePortfolio = async (id: string) => {
-    if (!confirm('Delete this portfolio?')) return;
-    await deletePortfolio(id);
-    if (selectedPortfolio?.id === id) setSelectedPortfolio(null);
-  };
-
-  const handleAddAsset = async (
-    params: Parameters<typeof addAsset>[0]
-  ) => {
-    await addAsset(params);
-  };
-
-  const handleDeleteAsset = async (portfolioId: string, assetId: string) => {
-    if (!confirm('Delete this asset?')) return;
-    await deleteAsset({ portfolioId, assetId });
-  };
-
-  const handleCloseManage = () => {
-    setSelectedPortfolio(null);
-    setAssetForm(DEFAULT_ASSET_FORM);
-  };
+  const { t } = useTranslation();
+  const {
+    portfolios,
+    isLoading,
+    error,
+    isCreating,
+    isAdding,
+    createOpen,
+    setCreateOpen,
+    selectedPortfolio,
+    selectPortfolio,
+    assetForm,
+    setAssetForm,
+    handleCreatePortfolio,
+    handleDeletePortfolio,
+    handleAddAsset,
+    handleUpdateAsset,
+    handleEditAsset,
+    handleDeleteAsset,
+    handleCloseManage,
+    editingAsset,
+    confirmState,
+    handleCloseConfirm,
+  } = useDashboard();
 
   if (isLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh">
-        <CircularProgress />
-      </Box>
+      <>
+        <DashboardAppBar />
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight="80vh">
+          <CircularProgress />
+        </Box>
+      </>
     );
   }
+
+  const hasAssets = portfolios.some((p) => p.assets.length > 0);
 
   return (
     <>
       <DashboardAppBar />
 
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+      <Container maxWidth="lg" sx={{ mt: 4, mb: 6 }}>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-          <Typography variant="h4" sx={{ fontWeight: 'bold' }}>
-            My portfolios
+          <Typography variant="h4">
+            {t('myPortfolios')}
           </Typography>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
             onClick={() => setCreateOpen(true)}
             disabled={isCreating}
+            size="large"
           >
-            New portfolio
+            {t('newPortfolio')}
           </Button>
         </Box>
 
+        {hasAssets && (
+          <Fade in timeout={500}>
+            <Box>
+              <AllocationPieChart portfolios={portfolios} />
+            </Box>
+          </Fade>
+        )}
+
         <PortfolioList
-          portfolios={portfolios ?? []}
+          portfolios={portfolios}
           error={error}
           onCreateClick={() => setCreateOpen(true)}
-          onManage={setSelectedPortfolio}
+          onManage={selectPortfolio}
           onDelete={handleDeletePortfolio}
         />
       </Container>
@@ -102,10 +99,23 @@ export default function DashboardPage() {
         portfolio={selectedPortfolio}
         onClose={handleCloseManage}
         onAddAsset={handleAddAsset}
+        onUpdateAsset={handleUpdateAsset}
         onDeleteAsset={handleDeleteAsset}
+        onEditAsset={handleEditAsset}
+        editingAsset={editingAsset}
         assetForm={assetForm}
         onAssetFormChange={setAssetForm}
         isAdding={isAdding}
+      />
+
+      <ConfirmDialog
+        open={confirmState.open}
+        title={t(confirmState.titleKey)}
+        message={t(confirmState.messageKey)}
+        confirmLabel={t('confirm')}
+        cancelLabel={t('cancel')}
+        onConfirm={confirmState.onConfirm}
+        onCancel={handleCloseConfirm}
       />
     </>
   );

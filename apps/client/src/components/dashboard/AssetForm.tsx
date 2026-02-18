@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect, useMemo } from 'react';
 import {
   Grid,
   FormControl,
@@ -8,23 +9,28 @@ import {
   MenuItem,
   TextField,
   Button,
+  Autocomplete,
+  CircularProgress,
 } from '@mui/material';
-import { ASSET_TYPES } from '@/constants/assetTypes';
-import type { AssetType } from '@/store/apiSlice';
+import { useTranslation } from '@/hooks/useTranslation';
+import { useSearchSymbolsQuery, type AssetType, type SymbolInfo } from '@/store/apiSlice';
+import type { TranslationKey } from '@/i18n/en';
 
 export interface AssetFormState {
   type: AssetType;
   symbol: string;
   amount: string;
-  currency: string;
+  purchaseDate: string;
   description: string;
 }
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 const DEFAULT_FORM: AssetFormState = {
   type: 'STOCK',
   symbol: '',
   amount: '',
-  currency: 'USD',
+  purchaseDate: today(),
   description: '',
 };
 
@@ -33,58 +39,130 @@ interface AssetFormProps {
   onChange: (form: AssetFormState) => void;
   onSubmit: () => void;
   disabled?: boolean;
+  isEditing?: boolean;
 }
 
 export const DEFAULT_ASSET_FORM = DEFAULT_FORM;
 
-export function AssetForm({ form, onChange, onSubmit, disabled }: AssetFormProps) {
+const ASSET_TYPE_KEYS: { value: AssetType; labelKey: TranslationKey }[] = [
+  { value: 'STOCK', labelKey: 'assetStock' },
+  { value: 'CRYPTO', labelKey: 'assetCrypto' },
+  { value: 'CASH', labelKey: 'assetCash' },
+  { value: 'METAL', labelKey: 'assetMetal' },
+];
+
+function useDebounce(value: string, delay: number): string {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debouncedValue;
+}
+
+export function AssetForm({ form, onChange, onSubmit, disabled, isEditing }: AssetFormProps) {
+  const { t } = useTranslation();
+  const [inputValue, setInputValue] = useState('');
+  const debouncedSearch = useDebounce(inputValue, 300);
+
+  // For small lists (CASH, METAL) load immediately; for STOCK/CRYPTO require at least 1 char
+  const smallList = form.type === 'CASH' || form.type === 'METAL';
+  const { data: symbols, isFetching } = useSearchSymbolsQuery(
+    { type: form.type, search: debouncedSearch },
+    { skip: !smallList && debouncedSearch.length < 1 },
+  );
+
+  // Reset symbol when type changes
+  const handleTypeChange = (type: AssetType) => {
+    onChange({ ...form, type, symbol: '' });
+    setInputValue('');
+  };
+
+  const options: SymbolInfo[] = useMemo(() => symbols ?? [], [symbols]);
+
   const canSubmit = form.symbol.trim() && form.amount.trim();
 
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, sm: 3 }}>
         <FormControl fullWidth size="small">
-          <InputLabel>Type</InputLabel>
+          <InputLabel>{t('typeLabel')}</InputLabel>
           <Select
             value={form.type}
-            label="Type"
-            onChange={(e) => onChange({ ...form, type: e.target.value as AssetType })}
+            label={t('typeLabel')}
+            onChange={(e) => handleTypeChange(e.target.value as AssetType)}
           >
-            {ASSET_TYPES.map((t) => (
-              <MenuItem key={t.value} value={t.value}>
-                {t.label}
+            {ASSET_TYPE_KEYS.map((at) => (
+              <MenuItem key={at.value} value={at.value}>
+                {t(at.labelKey)}
               </MenuItem>
             ))}
           </Select>
         </FormControl>
       </Grid>
-      <Grid size={{ xs: 12, sm: 2 }}>
-        <TextField
+      <Grid size={{ xs: 12, sm: 3 }}>
+        <Autocomplete
           size="small"
-          label="Symbol"
-          placeholder="AAPL, BTC, XAU, XAG"
-          value={form.symbol}
-          onChange={(e) => onChange({ ...form, symbol: e.target.value })}
-          fullWidth
+          freeSolo={false}
+          options={options}
+          getOptionLabel={(option) =>
+            typeof option === 'string' ? option : `${option.symbol} – ${option.name}`
+          }
+          isOptionEqualToValue={(opt, val) => opt.symbol === val.symbol}
+          inputValue={inputValue}
+          onInputChange={(_e, value) => setInputValue(value)}
+          value={
+            form.symbol
+              ? options.find((o) => o.symbol === form.symbol) ?? { symbol: form.symbol, name: '' }
+              : null
+          }
+          onChange={(_e, newValue) => {
+            if (newValue && typeof newValue !== 'string') {
+              onChange({ ...form, symbol: newValue.symbol });
+            } else {
+              onChange({ ...form, symbol: '' });
+            }
+          }}
+          loading={isFetching}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label={t('symbolLabel')}
+              placeholder={t('symbolPlaceholder')}
+              slotProps={{
+                input: {
+                  ...params.InputProps,
+                  endAdornment: (
+                    <>
+                      {isFetching ? <CircularProgress color="inherit" size={18} /> : null}
+                      {params.InputProps.endAdornment}
+                    </>
+                  ),
+                },
+              }}
+            />
+          )}
         />
       </Grid>
-      <Grid size={{ xs: 12, sm: 2 }}>
+      <Grid size={{ xs: 6, sm: 2 }}>
         <TextField
           size="small"
           type="number"
-          label="Amount"
+          label={t('amountLabel')}
           value={form.amount}
           onChange={(e) => onChange({ ...form, amount: e.target.value })}
           fullWidth
         />
       </Grid>
-      <Grid size={{ xs: 12, sm: 2 }}>
+      <Grid size={{ xs: 6, sm: 2 }}>
         <TextField
           size="small"
-          label="Currency"
-          value={form.currency}
-          onChange={(e) => onChange({ ...form, currency: e.target.value })}
+          type="date"
+          label={t('dateLabel')}
+          value={form.purchaseDate}
+          onChange={(e) => onChange({ ...form, purchaseDate: e.target.value })}
           fullWidth
+          slotProps={{ inputLabel: { shrink: true } }}
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 2 }}>
@@ -93,15 +171,16 @@ export function AssetForm({ form, onChange, onSubmit, disabled }: AssetFormProps
           onClick={onSubmit}
           disabled={!canSubmit || disabled}
           fullWidth
+          sx={{ height: 40 }}
         >
-          Add
+          {isEditing ? t('updateButton') : t('addButton')}
         </Button>
       </Grid>
       <Grid size={{ xs: 12 }}>
         <TextField
           size="small"
-          label="Description (optional)"
-          placeholder="e.g. Long-term investment"
+          label={t('descriptionLabel')}
+          placeholder={t('descriptionPlaceholder')}
           value={form.description}
           onChange={(e) => onChange({ ...form, description: e.target.value })}
           fullWidth

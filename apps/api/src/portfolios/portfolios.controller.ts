@@ -7,74 +7,52 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { CreateAssetDto } from './dto/create-asset.dto';
 import { CreatePortfolioDto } from './dto/create-portfolio.dto';
-import { UpdateAssetDto } from './dto/update-asset.dto';
 import { UpdatePortfolioDto } from './dto/update-portfolio.dto';
 import { PortfoliosService } from './portfolios.service';
 
+@ApiTags('Portfolios')
+@ApiBearerAuth()
 @Controller('portfolios')
 export class PortfoliosController {
-  constructor(private readonly service: PortfoliosService) {}
+  constructor(private readonly portfoliosService: PortfoliosService) {}
 
   @Post()
+  @ApiOperation({ summary: 'Create a new portfolio' })
   create(
     @CurrentUser('userId') userId: string,
     @Body() dto: CreatePortfolioDto,
   ) {
-    return this.service.create(userId, dto);
+    return this.portfoliosService.create(userId, dto);
   }
 
   @Get()
+  @ApiOperation({ summary: 'List all portfolios for the current user' })
   findAll(@CurrentUser('userId') userId: string) {
-    return this.service.findAll(userId);
+    return this.portfoliosService.findAll(userId);
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get a portfolio by ID with its assets' })
   findOne(@Param('id') id: string, @CurrentUser('userId') userId: string) {
-    return this.service.findOne(id, userId);
+    return this.portfoliosService.findOne(id, userId);
   }
 
   @Patch(':id')
+  @ApiOperation({ summary: 'Update a portfolio' })
   update(
     @Param('id') id: string,
     @CurrentUser('userId') userId: string,
     @Body() dto: UpdatePortfolioDto,
   ) {
-    return this.service.update(id, userId, dto);
+    return this.portfoliosService.update(id, userId, dto);
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: 'Delete a portfolio and all its assets' })
   remove(@Param('id') id: string, @CurrentUser('userId') userId: string) {
-    return this.service.remove(id, userId);
-  }
-
-  @Post(':id/assets')
-  addAsset(
-    @Param('id') portfolioId: string,
-    @CurrentUser('userId') userId: string,
-    @Body() dto: CreateAssetDto,
-  ) {
-    return this.service.addAsset(portfolioId, userId, dto);
-  }
-
-  @Patch(':id/assets/:assetId')
-  updateAsset(
-    @Param('id') portfolioId: string,
-    @Param('assetId') assetId: string,
-    @CurrentUser('userId') userId: string,
-    @Body() dto: UpdateAssetDto,
-  ) {
-    return this.service.updateAsset(portfolioId, assetId, userId, dto);
-  }
-
-  @Delete(':id/assets/:assetId')
-  removeAsset(
-    @Param('id') portfolioId: string,
-    @Param('assetId') assetId: string,
-    @CurrentUser('userId') userId: string,
-  ) {
-    return this.service.removeAsset(portfolioId, assetId, userId);
+    return this.portfoliosService.remove(id, userId);
   }
 }
