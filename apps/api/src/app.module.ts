@@ -10,11 +10,13 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PortfoliosModule } from './portfolios/portfolios.module';
 import { PricingModule } from './pricing/pricing.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
     PrismaModule,
+    RedisModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: [

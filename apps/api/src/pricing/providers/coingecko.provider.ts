@@ -13,7 +13,7 @@ interface CoinListItem {
 
 /**
  * CoinGecko provider for cryptocurrency prices.
- * Uses the free Demo API (optional API key for higher limits).
+ * Demo API: ~30 req/min. Supports batch pricing via /simple/price.
  */
 @Injectable()
 export class CoinGeckoProvider implements PriceProvider {
@@ -33,33 +33,28 @@ export class CoinGeckoProvider implements PriceProvider {
     return h;
   }
 
-  /**
-   * Fetch top coins by market cap from CoinGecko.
-   * Results are cached for 1 hour.
-   */
-  private async fetchCoinList(): Promise<CoinListItem[]> {
-    const cacheKey = 'coingecko:coins';
-    const cached = this.cache.get<CoinListItem[]>(cacheKey);
-    if (cached) return cached;
+  private async fetchCoinsFromApi(): Promise<CoinListItem[]> {
+    const res = await fetch(
+      `${BASE_URL}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1`,
+      { headers: this.headers },
+    );
+    if (!res.ok) throw new Error(`CoinGecko API error: ${res.status}`);
+    const data = (await res.json()) as { id: string; symbol: string; name: string }[];
+    return data.map((c) => ({
+      id: c.id,
+      symbol: c.symbol.toUpperCase(),
+      name: c.name,
+    }));
+  }
 
-    try {
-      const res = await fetch(
-        `${BASE_URL}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1`,
-        { headers: this.headers },
-      );
-      if (!res.ok) throw new Error(`CoinGecko API error: ${res.status}`);
-      const data = (await res.json()) as { id: string; symbol: string; name: string }[];
-      const coins: CoinListItem[] = data.map((c) => ({
-        id: c.id,
-        symbol: c.symbol.toUpperCase(),
-        name: c.name,
-      }));
-      this.cache.set(cacheKey, coins, PricingCacheService.SYMBOLS_TTL);
-      return coins;
-    } catch (err) {
-      this.logger.error('Failed to fetch CoinGecko coin list', err);
-      return [];
-    }
+  private async fetchCoinList(): Promise<CoinListItem[]> {
+    return (
+      (await this.cache.getOrFetch<CoinListItem[]>(
+        'coingecko:coins',
+        () => this.fetchCoinsFromApi(),
+        PricingCacheService.TTL.COINGECKO_SYMBOLS,
+      )) ?? []
+    );
   }
 
   async getSymbols(search?: string): Promise<SymbolInfo[]> {
@@ -83,8 +78,7 @@ export class CoinGeckoProvider implements PriceProvider {
 
     for (const sym of symbols) {
       const upper = sym.toUpperCase();
-      const cacheKey = `coingecko:quote:${upper}`;
-      const cached = this.cache.get<QuoteResult>(cacheKey);
+      const cached = await this.cache.get<QuoteResult>(`coingecko:quote:${upper}`);
       if (cached) {
         result.set(upper, cached);
       } else {
@@ -108,7 +102,11 @@ export class CoinGeckoProvider implements PriceProvider {
         const price = data[item.id]?.usd;
         if (price !== undefined) {
           const quote: QuoteResult = { symbol: item.symbol, price, currency: 'USD' };
-          this.cache.set(`coingecko:quote:${item.symbol}`, quote, PricingCacheService.QUOTE_TTL);
+          await this.cache.set(
+            `coingecko:quote:${item.symbol}`,
+            quote,
+            PricingCacheService.TTL.COINGECKO_QUOTE,
+          );
           result.set(item.symbol, quote);
         }
       }
