@@ -19,7 +19,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import LogoutIcon from '@mui/icons-material/Logout';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import { useAuth } from '@/contexts/AuthContext';
-import { useSettings, type Language, type Currency } from '@/contexts/SettingsContext';
+import { useSettings, type Language, type Currency, type ThemeMode } from '@/contexts/SettingsContext';
 import { useNotification } from '@/contexts/NotificationContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useDeleteAccountMutation } from '@/store/apiSlice';
@@ -33,7 +33,7 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
   const router = useRouter();
   const { signOut } = useAuth();
-  const { language, currency, setLanguage, setCurrency } = useSettings();
+  const { language, currency, themeMode, setLanguage, setCurrency, setThemeMode } = useSettings();
   const { showNotification } = useNotification();
   const { t } = useTranslation();
   const [deleteAccount] = useDeleteAccountMutation();
@@ -69,6 +69,23 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               <CloseIcon />
             </IconButton>
           </Box>
+
+          {/* Theme */}
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+            {t('theme')}
+          </Typography>
+          <ToggleButtonGroup
+            value={themeMode}
+            exclusive
+            onChange={(_e, val) => val && setThemeMode(val as ThemeMode)}
+            fullWidth
+            size="small"
+            sx={{ mb: 3 }}
+          >
+            <ToggleButton value="system">{t('themeSystem')}</ToggleButton>
+            <ToggleButton value="light">{t('themeLight')}</ToggleButton>
+            <ToggleButton value="dark">{t('themeDark')}</ToggleButton>
+          </ToggleButtonGroup>
 
           {/* Language */}
           <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>

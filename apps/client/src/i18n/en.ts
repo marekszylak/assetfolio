@@ -60,9 +60,16 @@ const en = {
   // Pie chart
   assetAllocation: 'Asset Allocation',
   chartTotal: 'Total',
+  chartAssetOne: 'asset',
+  chartAssetFew: 'assets',
+  chartAssetMany: 'assets',
 
   // Settings
   settings: 'Settings',
+  theme: 'Theme',
+  themeSystem: 'System',
+  themeLight: 'Light',
+  themeDark: 'Dark',
   language: 'Language',
   currency: 'Currency',
   logout: 'Log out',

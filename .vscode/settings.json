@@ -3,5 +3,6 @@
     {
       "mode": "auto"
     }
-  ]
+  ],
+  "markdown.validate.unusedLinkDefinitions.enabled": "warning"
 }

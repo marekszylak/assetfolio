@@ -62,9 +62,16 @@ const pl: TranslationDict = {
   // Pie chart
   assetAllocation: 'Alokacja aktywów',
   chartTotal: 'Suma',
+  chartAssetOne: 'aktywo',
+  chartAssetFew: 'aktywa',
+  chartAssetMany: 'aktywów',
 
   // Settings
   settings: 'Ustawienia',
+  theme: 'Motyw',
+  themeSystem: 'Systemowy',
+  themeLight: 'Jasny',
+  themeDark: 'Ciemny',
   language: 'Język',
   currency: 'Waluta',
   logout: 'Wyloguj',

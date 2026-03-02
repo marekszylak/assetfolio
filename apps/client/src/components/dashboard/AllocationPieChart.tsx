@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useMemo } from 'react';
 import * as d3 from 'd3';
-import { Box, Typography, Paper } from '@mui/material';
+import { Box, Typography, Paper, useTheme } from '@mui/material';
 import type { Portfolio, AssetType } from '@/store/apiSlice';
 import { useGetBatchQuotesMutation, useGetExchangeRateQuery } from '@/store/apiSlice';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -45,7 +45,8 @@ interface AllocationPieChartProps {
 export function AllocationPieChart({ portfolios }: AllocationPieChartProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const { t } = useTranslation();
+  const theme = useTheme();
+  const { t, tPlural } = useTranslation();
   const { currency } = useSettings();
   const [fetchQuotes, { data: quotes }] = useGetBatchQuotesMutation();
   const { data: rateData } = useGetExchangeRateQuery(
@@ -134,7 +135,7 @@ export function AllocationPieChart({ portfolios }: AllocationPieChartProps) {
         const idx = chartData.filter((c) => c.type === d.data.type).indexOf(d.data);
         return d3.color(base)!.brighter(idx * 0.3).toString();
       })
-      .attr('stroke', '#fff')
+      .attr('stroke', theme.palette.background.paper)
       .attr('stroke-width', 2)
       .style('cursor', 'pointer');
 
@@ -164,16 +165,16 @@ export function AllocationPieChart({ portfolios }: AllocationPieChartProps) {
       .attr('text-anchor', 'middle')
       .attr('dy', '-0.2em')
       .style('font-size', '13px')
-      .style('fill', '#999')
+      .style('fill', theme.palette.text.secondary)
       .text(t('chartTotal'));
     g.append('text')
       .attr('text-anchor', 'middle')
       .attr('dy', '1.2em')
       .style('font-size', '18px')
       .style('font-weight', 'bold')
-      .style('fill', '#333')
+      .style('fill', theme.palette.text.secondary)
       .text(`${currencySymbol}${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-  }, [chartData, t, currencySymbol]);
+  }, [chartData, t, currencySymbol, theme]);
 
   if (allAssets.length === 0) return null;
 
@@ -193,8 +194,25 @@ export function AllocationPieChart({ portfolios }: AllocationPieChartProps) {
     }));
   }, [chartData, t]);
 
+  const isDark = theme.palette.mode === 'dark';
+
   return (
-    <Paper sx={{ p: 3, mb: 3 }}>
+    <Paper
+      sx={{
+        p: 3,
+        mb: 3,
+        position: 'relative',
+        overflow: 'hidden',
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: 'none',
+        },
+        '& > *': { position: 'relative', zIndex: 1 },
+      }}
+    >
       <Typography variant="h6" gutterBottom>
         {t('assetAllocation')}
       </Typography>
@@ -233,7 +251,7 @@ export function AllocationPieChart({ portfolios }: AllocationPieChartProps) {
               <Typography variant="body2">
                 {item.label}: {currencySymbol}
                 {item.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                {' '}({item.count} asset{item.count !== 1 ? 's' : ''})
+                {' '}({item.count} {tPlural(item.count, 'chartAssetOne', 'chartAssetFew', 'chartAssetMany')})
               </Typography>
             </Box>
           ))}
