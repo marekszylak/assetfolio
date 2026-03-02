@@ -11,12 +11,6 @@ const mockPrisma = {
     update: jest.fn(),
     delete: jest.fn(),
   },
-  asset: {
-    create: jest.fn(),
-    findFirst: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
-  },
 };
 
 describe('PortfoliosService', () => {
@@ -89,40 +83,37 @@ describe('PortfoliosService', () => {
     });
   });
 
-  describe('addAsset', () => {
-    it('should add asset with USD default and optional description', async () => {
-      mockPrisma.portfolio.findUnique.mockResolvedValue({ id: 'p1', userId: 'user-1' });
-      const asset = {
-        id: 'a1',
-        portfolioId: 'p1',
-        type: 'STOCK',
-        symbol: 'AAPL',
-        amount: 10,
-        currency: 'USD',
-        description: 'Long-term hold',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      mockPrisma.asset.create.mockResolvedValue(asset);
+  describe('update', () => {
+    it('should update a portfolio', async () => {
+      const portfolio = { id: 'p1', userId: 'user-1', name: 'Old', assets: [], createdAt: new Date(), updatedAt: new Date() };
+      const updated = { ...portfolio, name: 'New Name' };
 
-      const result = await service.addAsset('p1', 'user-1', {
-        type: 'STOCK',
-        symbol: 'AAPL',
-        amount: 10,
-        description: 'Long-term hold',
-      });
+      mockPrisma.portfolio.findUnique.mockResolvedValue(portfolio);
+      mockPrisma.portfolio.update.mockResolvedValue(updated);
 
-      expect(result).toEqual(asset);
-      expect(mockPrisma.asset.create).toHaveBeenCalledWith({
-        data: {
-          portfolioId: 'p1',
-          type: 'STOCK',
-          symbol: 'AAPL',
-          amount: 10,
-          currency: 'USD',
-          description: 'Long-term hold',
-        },
+      const result = await service.update('p1', 'user-1', { name: 'New Name' });
+      expect(result.name).toBe('New Name');
+      expect(mockPrisma.portfolio.update).toHaveBeenCalledWith({
+        where: { id: 'p1' },
+        data: { name: 'New Name' },
       });
+    });
+  });
+
+  describe('remove', () => {
+    it('should delete a portfolio', async () => {
+      const portfolio = { id: 'p1', userId: 'user-1', name: 'Portfolio', assets: [], createdAt: new Date(), updatedAt: new Date() };
+      mockPrisma.portfolio.findUnique.mockResolvedValue(portfolio);
+      mockPrisma.portfolio.delete.mockResolvedValue(portfolio);
+
+      const result = await service.remove('p1', 'user-1');
+      expect(result).toEqual(portfolio);
+      expect(mockPrisma.portfolio.delete).toHaveBeenCalledWith({ where: { id: 'p1' } });
+    });
+
+    it('should throw NotFoundException when portfolio does not exist', async () => {
+      mockPrisma.portfolio.findUnique.mockResolvedValue(null);
+      await expect(service.remove('p1', 'user-1')).rejects.toThrow(NotFoundException);
     });
   });
 });

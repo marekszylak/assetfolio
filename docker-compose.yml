@@ -28,6 +28,23 @@ services:
     networks:
       - asset-network
 
+  # --- Cache (Redis) ---
+  redis:
+    image: redis:7-alpine
+    container_name: assetfolio-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - asset-network
+
   # --- NoSQL Database (DynamoDB Local) ---
   dynamodb-local:
     command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
@@ -58,6 +75,7 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
 
 networks:
   asset-network:

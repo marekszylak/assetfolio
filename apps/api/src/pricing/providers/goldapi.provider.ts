@@ -5,7 +5,6 @@ import { PricingCacheService } from '../cache/pricing-cache.service';
 
 const BASE_URL = 'https://www.goldapi.io/api';
 
-/** Supported precious metals with their GoldAPI symbols. */
 const METALS: SymbolInfo[] = [
   { symbol: 'XAU', name: 'Gold' },
   { symbol: 'XAG', name: 'Silver' },
@@ -13,13 +12,9 @@ const METALS: SymbolInfo[] = [
   { symbol: 'XPD', name: 'Palladium' },
 ];
 
-/** Aggressive cache TTL for metals — free tier has 100 req/month. */
-const METAL_QUOTE_TTL = 30 * 60 * 1000; // 30 minutes
-
 /**
  * GoldAPI.io provider for precious metals prices.
- * Free tier: 100 requests/month.
- * If GOLDAPI_KEY is not set, the provider logs a warning and returns no prices.
+ * Free tier: 100 requests/month — cache aggressively (48h soft / 7d hard).
  */
 @Injectable()
 export class GoldApiProvider implements PriceProvider {
@@ -46,54 +41,40 @@ export class GoldApiProvider implements PriceProvider {
     );
   }
 
+  private async fetchQuoteFromApi(symbol: string): Promise<QuoteResult | null> {
+    if (!this.apiKey) return null;
+    const res = await fetch(`${BASE_URL}/${symbol}/USD`, {
+      headers: {
+        'x-access-token': this.apiKey,
+        'Content-Type': 'application/json',
+      },
+    });
+    if (!res.ok) {
+      this.logger.error(`GoldAPI error for ${symbol}: ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { price: number; currency: string };
+    return { symbol, price: data.price, currency: 'USD' };
+  }
+
   async getQuote(symbol: string): Promise<QuoteResult | null> {
-    const quotes = await this.getQuotes([symbol]);
-    return quotes.get(symbol.toUpperCase()) ?? null;
+    const upper = symbol.toUpperCase();
+    if (!METALS.some((m) => m.symbol === upper)) return null;
+
+    return this.cache.getOrFetch<QuoteResult>(
+      `goldapi:quote:${upper}`,
+      () => this.fetchQuoteFromApi(upper),
+      PricingCacheService.TTL.GOLDAPI_QUOTE,
+    );
   }
 
   async getQuotes(symbols: string[]): Promise<Map<string, QuoteResult>> {
     const result = new Map<string, QuoteResult>();
-
     if (!this.apiKey) return result;
 
     for (const sym of symbols) {
-      const upper = sym.toUpperCase();
-      if (!METALS.some((m) => m.symbol === upper)) continue;
-
-      // Check cache first
-      const cacheKey = `goldapi:quote:${upper}`;
-      const cached = this.cache.get<QuoteResult>(cacheKey);
-      if (cached) {
-        result.set(upper, cached);
-        continue;
-      }
-
-      // Fetch from API (one request per metal — GoldAPI doesn't support batch)
-      try {
-        const res = await fetch(`${BASE_URL}/${upper}/USD`, {
-          headers: {
-            'x-access-token': this.apiKey,
-            'Content-Type': 'application/json',
-          },
-        });
-
-        if (!res.ok) {
-          this.logger.error(`GoldAPI error for ${upper}: ${res.status}`);
-          continue;
-        }
-
-        const data = (await res.json()) as { price: number; currency: string };
-        const quote: QuoteResult = {
-          symbol: upper,
-          price: data.price,
-          currency: 'USD',
-        };
-
-        this.cache.set(cacheKey, quote, METAL_QUOTE_TTL);
-        result.set(upper, quote);
-      } catch (err) {
-        this.logger.error(`Failed to fetch GoldAPI price for ${upper}`, err);
-      }
+      const quote = await this.getQuote(sym);
+      if (quote) result.set(quote.symbol, quote);
     }
 
     return result;

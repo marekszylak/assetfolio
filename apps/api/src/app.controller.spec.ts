@@ -14,9 +14,11 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('should return "Hello there"', () => {
-      expect(appController.getHello()).toBe('Hello there');
+  describe('healthCheck', () => {
+    it('should return status ok', () => {
+      const result = appController.healthCheck();
+      expect(result).toHaveProperty('status', 'ok');
+      expect(result).toHaveProperty('timestamp');
     });
   });
 });

@@ -51,27 +51,32 @@ const CURRENCY_NAMES: Record<string, string> = {
   UAH: 'Ukrainian Hryvnia',
 };
 
+/**
+ * Exchange rate provider using open.er-api.com.
+ * Free tier: 1 500 req/month, updates once per day.
+ * 24h cache is optimal since data only refreshes daily.
+ */
 @Injectable()
 export class ExchangeRateProvider implements PriceProvider {
   private readonly logger = new Logger(ExchangeRateProvider.name);
 
   constructor(private readonly cache: PricingCacheService) {}
 
-  private async fetchRates(): Promise<Record<string, number>> {
-    const cacheKey = 'er-api:rates';
-    const cached = this.cache.get<Record<string, number>>(cacheKey);
-    if (cached) return cached;
+  private async fetchRatesFromApi(): Promise<Record<string, number>> {
+    const res = await fetch(`${BASE_URL}/USD`);
+    if (!res.ok) throw new Error(`ExchangeRate API error: ${res.status}`);
+    const data = (await res.json()) as { rates: Record<string, number> };
+    return data.rates;
+  }
 
-    try {
-      const res = await fetch(`${BASE_URL}/USD`);
-      if (!res.ok) throw new Error(`ExchangeRate API error: ${res.status}`);
-      const data = (await res.json()) as { rates: Record<string, number> };
-      this.cache.set(cacheKey, data.rates, PricingCacheService.SYMBOLS_TTL);
-      return data.rates;
-    } catch (err) {
-      this.logger.error('Failed to fetch exchange rates', err);
-      return {};
-    }
+  private async fetchRates(): Promise<Record<string, number>> {
+    return (
+      (await this.cache.getOrFetch<Record<string, number>>(
+        'er-api:rates',
+        () => this.fetchRatesFromApi(),
+        PricingCacheService.TTL.EXCHANGE_RATE,
+      )) ?? {}
+    );
   }
 
   async getSymbols(search?: string): Promise<SymbolInfo[]> {

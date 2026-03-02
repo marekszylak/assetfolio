@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { PriceProvider, SymbolInfo, QuoteResult } from '../interfaces/price-provider.interface';
 import { PricingCacheService } from '../cache/pricing-cache.service';
+import { RateLimiter } from '../utils/rate-limiter';
 
 const BASE_URL = 'https://finnhub.io/api/v1';
 
@@ -13,12 +14,13 @@ interface FinnhubSymbol {
 
 /**
  * Finnhub provider for stock prices.
- * Requires a free API key (register at finnhub.io). 60 req/min on free tier.
+ * Free tier: 60 req/min. No batch quote endpoint.
  */
 @Injectable()
 export class FinnhubProvider implements PriceProvider {
   private readonly logger = new Logger(FinnhubProvider.name);
   private readonly apiKey: string;
+  private readonly limiter = new RateLimiter(50, 60_000, 5);
 
   constructor(
     private readonly cache: PricingCacheService,
@@ -30,33 +32,26 @@ export class FinnhubProvider implements PriceProvider {
     }
   }
 
-  /**
-   * Fetch US stock symbols from Finnhub.
-   * Cached for 1 hour. Returns common stocks only.
-   */
-  private async fetchSymbolList(): Promise<FinnhubSymbol[]> {
-    const cacheKey = 'finnhub:symbols';
-    const cached = this.cache.get<FinnhubSymbol[]>(cacheKey);
-    if (cached) return cached;
-
+  private async fetchSymbolsFromApi(): Promise<FinnhubSymbol[]> {
     if (!this.apiKey) return [];
+    const res = await fetch(
+      `${BASE_URL}/stock/symbol?exchange=US&token=${this.apiKey}`,
+    );
+    if (!res.ok) throw new Error(`Finnhub symbols error: ${res.status}`);
+    const data = (await res.json()) as FinnhubSymbol[];
+    return data.filter(
+      (s) => s.type === 'Common Stock' && !s.symbol.includes('.'),
+    );
+  }
 
-    try {
-      const res = await fetch(
-        `${BASE_URL}/stock/symbol?exchange=US&token=${this.apiKey}`,
-      );
-      if (!res.ok) throw new Error(`Finnhub symbols error: ${res.status}`);
-      const data = (await res.json()) as FinnhubSymbol[];
-      // Keep only common stocks (type "Common Stock") to avoid noise
-      const stocks = data.filter(
-        (s) => s.type === 'Common Stock' && !s.symbol.includes('.'),
-      );
-      this.cache.set(cacheKey, stocks, PricingCacheService.SYMBOLS_TTL);
-      return stocks;
-    } catch (err) {
-      this.logger.error('Failed to fetch Finnhub symbols', err);
-      return [];
-    }
+  private async fetchSymbolList(): Promise<FinnhubSymbol[]> {
+    return (
+      (await this.cache.getOrFetch<FinnhubSymbol[]>(
+        'finnhub:symbols',
+        () => this.fetchSymbolsFromApi(),
+        PricingCacheService.TTL.FINNHUB_SYMBOLS,
+      )) ?? []
+    );
   }
 
   async getSymbols(search?: string): Promise<SymbolInfo[]> {
@@ -72,35 +67,30 @@ export class FinnhubProvider implements PriceProvider {
       .slice(0, 50);
   }
 
-  async getQuote(symbol: string): Promise<QuoteResult | null> {
-    const upper = symbol.toUpperCase();
-    const cacheKey = `finnhub:quote:${upper}`;
-    const cached = this.cache.get<QuoteResult>(cacheKey);
-    if (cached) return cached;
-
+  private async fetchQuoteFromApi(symbol: string): Promise<QuoteResult | null> {
     if (!this.apiKey) return null;
-
-    try {
+    return this.limiter.schedule(async () => {
       const res = await fetch(
-        `${BASE_URL}/quote?symbol=${upper}&token=${this.apiKey}`,
+        `${BASE_URL}/quote?symbol=${symbol}&token=${this.apiKey}`,
       );
       if (!res.ok) throw new Error(`Finnhub quote error: ${res.status}`);
       const data = (await res.json()) as { c: number; h: number; l: number; o: number };
-
       if (!data.c || data.c === 0) return null;
+      return { symbol, price: data.c, currency: 'USD' };
+    });
+  }
 
-      const quote: QuoteResult = { symbol: upper, price: data.c, currency: 'USD' };
-      this.cache.set(cacheKey, quote, PricingCacheService.QUOTE_TTL);
-      return quote;
-    } catch (err) {
-      this.logger.error(`Failed to fetch Finnhub quote for ${upper}`, err);
-      return null;
-    }
+  async getQuote(symbol: string): Promise<QuoteResult | null> {
+    const upper = symbol.toUpperCase();
+    return this.cache.getOrFetch<QuoteResult>(
+      `finnhub:quote:${upper}`,
+      () => this.fetchQuoteFromApi(upper),
+      PricingCacheService.TTL.FINNHUB_QUOTE,
+    );
   }
 
   async getQuotes(symbols: string[]): Promise<Map<string, QuoteResult>> {
     const result = new Map<string, QuoteResult>();
-    // Finnhub free tier doesn't have a batch quote endpoint, so fetch individually
     const promises = symbols.map(async (sym) => {
       const quote = await this.getQuote(sym);
       if (quote) result.set(quote.symbol, quote);
