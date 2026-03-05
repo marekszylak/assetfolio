@@ -23,7 +23,7 @@ export function DashboardAppBar() {
         position="sticky"
         sx={{
           borderRadius: 0,
-          bgcolor: isDark ? 'rgba(20,20,20,0.75)' : 'rgba(255,255,255,0.75)',
+          bgcolor: isDark ? 'rgba(20,20,20,0.95)' : 'rgba(255,255,255,0.95)',
           backgroundImage: 'none',
           color: isDark ? '#fff' : theme.palette.text.primary,
           borderBottom: isDark
@@ -64,7 +64,7 @@ export function DashboardAppBar() {
               size="small"
               sx={{ color: theme.palette.primary.main }}
             >
-              <SettingsIcon />
+              <SettingsIcon sx={{ fontSize: "2rem" }} />
             </IconButton>
           </Box>
         </Toolbar>

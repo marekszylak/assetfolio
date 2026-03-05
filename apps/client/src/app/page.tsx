@@ -1,20 +1,32 @@
 'use client';
 
+import { useState, useMemo, useCallback } from 'react';
 import { useDashboard } from '@/hooks/useDashboard';
 import {
-  AllocationPieChart,
+  AllocationChart,
   DashboardAppBar,
+  DashboardAssetsTable,
   CreatePortfolioDialog,
   ManagePortfolioDialog,
+  PortfolioFilter,
   PortfolioList,
 } from '@/components/dashboard';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Box, Container, Typography, Button, CircularProgress, Fade } from '@mui/material';
+import {
+  Box,
+  Container,
+  Button,
+  CircularProgress,
+  Fade,
+} from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useSettings, type PanelId } from '@/contexts/SettingsContext';
+import type { Asset } from '@/store/apiSlice';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
+  const { panelOrder } = useSettings();
   const {
     portfolios,
     isLoading,
@@ -39,6 +51,24 @@ export default function DashboardPage() {
     handleCloseConfirm,
   } = useDashboard();
 
+  const [visibleIds, setVisibleIds] = useState<string[] | null>(null);
+
+  const filteredPortfolios = useMemo(() => {
+    if (visibleIds === null) return portfolios;
+    return portfolios.filter((p) => visibleIds.includes(p.id));
+  }, [portfolios, visibleIds]);
+
+  const handleEditFromTable = useCallback(
+    (portfolioId: string, asset: Asset) => {
+      const portfolio = portfolios.find((p) => p.id === portfolioId);
+      if (portfolio) {
+        selectPortfolio(portfolio);
+        handleEditAsset(asset);
+      }
+    },
+    [portfolios, selectPortfolio, handleEditAsset],
+  );
+
   if (isLoading) {
     return (
       <>
@@ -50,17 +80,27 @@ export default function DashboardPage() {
     );
   }
 
-  const hasAssets = portfolios.some((p) => p.assets.length > 0);
+  const hasAssets = filteredPortfolios.some((p) => p.assets.length > 0);
 
   return (
     <>
       <DashboardAppBar />
 
       <Container maxWidth="lg" sx={{ mt: 4, mb: 6 }}>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-          <Typography variant="h4">
-            {t('myPortfolios')}
-          </Typography>
+        <Box display="flex" justifyContent="center" alignItems="center" gap={2} mb={3} flexWrap="wrap">
+          {portfolios.length > 0 && (
+            <PortfolioFilter
+              portfolios={portfolios}
+              value={filteredPortfolios}
+              onChange={(newVal) => {
+                if (newVal.length === portfolios.length) {
+                  setVisibleIds(null);
+                } else {
+                  setVisibleIds(newVal.map((p) => p.id));
+                }
+              }}
+            />
+          )}
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -72,21 +112,43 @@ export default function DashboardPage() {
           </Button>
         </Box>
 
-        {hasAssets && (
-          <Fade in timeout={500}>
-            <Box>
-              <AllocationPieChart portfolios={portfolios} />
-            </Box>
-          </Fade>
-        )}
-
-        <PortfolioList
-          portfolios={portfolios}
-          error={error}
-          onCreateClick={() => setCreateOpen(true)}
-          onManage={selectPortfolio}
-          onDelete={handleDeletePortfolio}
-        />
+        {panelOrder.map((panelId: PanelId) => {
+          switch (panelId) {
+            case 'chart':
+              return hasAssets ? (
+                <Fade in timeout={500} key="chart">
+                  <Box>
+                    <AllocationChart portfolios={filteredPortfolios} onEditAsset={handleEditFromTable} />
+                  </Box>
+                </Fade>
+              ) : null;
+            case 'table':
+              return hasAssets ? (
+                <Fade in timeout={700} key="table">
+                  <Box>
+                    <DashboardAssetsTable
+                      portfolios={filteredPortfolios}
+                      onEditAsset={handleEditFromTable}
+                      onDeleteAsset={handleDeleteAsset}
+                    />
+                  </Box>
+                </Fade>
+              ) : null;
+            case 'portfolios':
+              return (
+                <PortfolioList
+                  key="portfolios"
+                  portfolios={portfolios}
+                  error={error}
+                  onCreateClick={() => setCreateOpen(true)}
+                  onManage={selectPortfolio}
+                  onDelete={handleDeletePortfolio}
+                />
+              );
+            default:
+              return null;
+          }
+        })}
       </Container>
 
       <CreatePortfolioDialog

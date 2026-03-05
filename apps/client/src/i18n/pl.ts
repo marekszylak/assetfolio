@@ -35,7 +35,7 @@ const pl: TranslationDict = {
 
   // Asset form
   typeLabel: 'Typ',
-  symbolLabel: 'Symbol',
+  symbolLabel: 'Aktywo',
   symbolPlaceholder: 'Szukaj...',
   amountLabel: 'Ilość',
   dateLabel: 'Data',
@@ -52,11 +52,17 @@ const pl: TranslationDict = {
   assetMetal: 'Metale',
 
   // Asset table
+  tableAsset: 'Aktywo',
   tableType: 'Typ',
-  tableSymbol: 'Symbol',
+  tableSymbol: 'Aktywo',
+  tablePortfolio: 'Portfel',
   tableAmount: 'Ilość',
   tableDate: 'Data',
   tableDescription: 'Opis',
+  tablePrice: 'Cena',
+  tableValue: 'Wartość',
+  tablePortfolioPercent: '% Portfela',
+  tableTotalPercent: '% Całości',
   tableNoAssets: 'Brak aktywów. Dodaj pierwsze powyżej.',
 
   // Pie chart
@@ -74,6 +80,11 @@ const pl: TranslationDict = {
   themeDark: 'Ciemny',
   language: 'Język',
   currency: 'Waluta',
+  dateFormatLabel: 'Format daty',
+  panelOrderLabel: 'Kolejność okien',
+  panelChart: 'Wykres',
+  panelTable: 'Tabela',
+  panelPortfolios: 'Portfele',
   logout: 'Wyloguj',
   deleteAccount: 'Usuń konto',
   deleteAccountConfirmTitle: 'Usunąć konto?',
@@ -86,6 +97,10 @@ const pl: TranslationDict = {
   confirmDeleteAssetTitle: 'Usunąć aktywo?',
   confirmDeleteAssetMessage: 'To aktywo zostanie trwale usunięte z portfela.',
   confirm: 'Potwierdź',
+
+  // Portfolio filter
+  filterPortfolios: 'Portfele',
+  allPortfolios: 'Wszystkie portfele',
 
   // Notifications
   portfolioCreated: 'Portfel utworzony',
