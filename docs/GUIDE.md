@@ -1756,7 +1756,7 @@ All variables are defined in the `.env` file at the **monorepo root**:
 | `API_PORT` | No | API port (default: 4000) |
 | `CORS_ORIGIN` | No | Allowed origin (default: `http://localhost:3000`) |
 | `NEXT_PUBLIC_API_URL` | No | API URL for the frontend (default: `http://localhost:4000`) |
-| `AWS_COGNITO_REGION` | Yes | Cognito region (e.g. `eu-north-1`) |
+| `AWS_COGNITO_REGION` | Yes | Cognito region (e.g. `eu-central`) |
 | `AWS_COGNITO_USER_POOL_ID` | Yes | User Pool ID |
 | `AWS_COGNITO_CLIENT_ID` | Yes | App Client ID |
 | `AWS_COGNITO_DOMAIN` | No | Hosted UI domain (required for Google OAuth) |
