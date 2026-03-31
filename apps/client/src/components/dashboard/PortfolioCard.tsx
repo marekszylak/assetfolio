@@ -5,13 +5,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { Portfolio, AssetType } from '@/store/apiSlice';
-
-const TYPE_COLORS: Record<AssetType, string> = {
-  STOCK: '#3f51b5',
-  CRYPTO: '#ff9800',
-  CASH: '#4caf50',
-  METAL: '#ffd700',
-};
+import { TYPE_CHIP_COLORS } from './chartConstants';
 
 interface PortfolioCardProps {
   portfolio: Portfolio;
@@ -63,13 +57,13 @@ export function PortfolioCard({ portfolio, onManage, onDelete }: PortfolioCardPr
                 label={`${count}`}
                 size="small"
                 sx={{
-                  bgcolor: TYPE_COLORS[type] + '18',
-                  color: TYPE_COLORS[type],
+                  bgcolor: TYPE_CHIP_COLORS[type] + '18',
+                  color: TYPE_CHIP_COLORS[type],
                   fontWeight: 600,
                   fontSize: '0.75rem',
                   height: 24,
                   '& .MuiChip-label': { px: 1 },
-                  borderLeft: `3px solid ${TYPE_COLORS[type]}`,
+                  borderLeft: `3px solid ${TYPE_CHIP_COLORS[type]}`,
                   borderRadius: 1,
                 }}
               />

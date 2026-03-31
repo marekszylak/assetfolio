@@ -5,46 +5,50 @@ const userPoolId = process.env.NEXT_PUBLIC_AWS_COGNITO_USER_POOL_ID;
 const userPoolClientId = process.env.NEXT_PUBLIC_AWS_COGNITO_CLIENT_ID;
 const domain = process.env.NEXT_PUBLIC_AWS_COGNITO_DOMAIN;
 
-if (!region || !userPoolId || !userPoolClientId) {
-  throw new Error(
-    'Missing Cognito config. Set AWS_COGNITO_* in root .env'
+const isConfigured = !!(region && userPoolId && userPoolClientId);
+
+if (!isConfigured) {
+  if (typeof window !== 'undefined') {
+    console.error('Missing Cognito config. Set AWS_COGNITO_* environment variables.');
+  }
+} else {
+  const loginWith: {
+    email: boolean;
+    oauth?: {
+      domain: string;
+      scopes: string[];
+      responseType: 'code';
+      redirectSignIn: string[];
+      redirectSignOut: string[];
+    };
+  } = { email: true };
+
+  if (domain) {
+    const baseUrl =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+    loginWith.oauth = {
+      domain: domain,
+      scopes: ['email', 'profile', 'openid'],
+      responseType: 'code',
+      redirectSignIn: [`${baseUrl}/login`],
+      redirectSignOut: [`${baseUrl}/login`],
+    };
+  }
+
+  Amplify.configure(
+    {
+      Auth: {
+        Cognito: {
+          userPoolId,
+          userPoolClientId,
+          loginWith,
+        },
+      },
+    },
+    { ssr: true }
   );
 }
 
-const loginWith: {
-  email: boolean;
-  oauth?: {
-    domain: string;
-    scopes: string[];
-    responseType: 'code';
-    redirectSignIn: string[];
-    redirectSignOut: string[];
-  };
-} = { email: true };
-
-if (domain) {
-  const baseUrl =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  loginWith.oauth = {
-    domain: domain,
-    scopes: ['email', 'profile', 'openid'],
-    responseType: 'code',
-    redirectSignIn: [`${baseUrl}/login`, `${baseUrl}/`],
-    redirectSignOut: [`${baseUrl}/login`],
-  };
-}
-
-Amplify.configure(
-  {
-    Auth: {
-      Cognito: {
-        userPoolId,
-        userPoolClientId,
-        loginWith,
-      },
-    },
-  },
-  { ssr: true }
-);
+export { isConfigured };

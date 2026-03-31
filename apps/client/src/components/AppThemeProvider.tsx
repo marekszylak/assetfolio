@@ -28,8 +28,8 @@ function createAppTheme(mode: 'light' | 'dark') {
       primary: { main: primaryColor },
       secondary: { main: '#f50057' },
       background: isLight
-        ? { default: 'transparent', paper: 'rgba(255,255,255,0.75)' }
-        : { default: 'transparent', paper: 'rgba(20,20,20,0.75)' },
+        ? { default: 'transparent', paper: 'rgba(255,255,255,0.90)' }
+        : { default: 'transparent', paper: 'rgba(20,20,20,0.90)' },
       divider: isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.08)',
     },
     typography,
@@ -91,6 +91,22 @@ function createAppTheme(mode: 'light' | 'dark') {
             border: isLight
               ? '1px solid rgba(0,0,0,0.1)'
               : '1px solid rgba(255,255,255,0.08)',
+            backgroundColor: isLight ? '#ffffff' : '#1a1a1a',
+          },
+        },
+      },
+      MuiTooltip: {
+        styleOverrides: {
+          tooltip: {
+            backgroundColor: isLight ? '#424242' : '#1a1a1a',
+            color: '#fff',
+            border: isLight
+              ? '1px solid rgba(0,0,0,0.12)'
+              : '1px solid rgba(255,255,255,0.12)',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+          },
+          arrow: {
+            color: isLight ? '#424242' : '#1a1a1a',
           },
         },
       },
@@ -118,6 +134,27 @@ function createAppTheme(mode: 'light' | 'dark') {
               },
         },
       },
+      MuiMenu: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: isLight ? '#ffffff' : '#1a1a1a',
+          },
+        },
+      },
+      MuiAutocomplete: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: isLight ? '#ffffff' : '#1a1a1a',
+          },
+        },
+      },
+      MuiPopover: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: isLight ? '#ffffff' : '#1a1a1a',
+          },
+        },
+      },
       MuiDrawer: {
         styleOverrides: {
           paper: isLight
@@ -131,6 +168,13 @@ function createAppTheme(mode: 'light' | 'dark') {
                 backgroundColor: '#141414',
                 borderLeft: '1px solid rgba(255,255,255,0.06)',
               },
+        },
+      },
+      MuiInputBase: {
+        styleOverrides: {
+          root: {
+            backgroundColor: isLight ? 'rgba(255,255,255,0.90)' : 'rgba(20,20,20,0.90)',
+          },
         },
       },
     },

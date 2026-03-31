@@ -14,12 +14,18 @@ import {
   Button,
   Divider,
   IconButton,
+  List,
+  ListItem,
+  ListItemText,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import LogoutIcon from '@mui/icons-material/Logout';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import { useAuth } from '@/contexts/AuthContext';
-import { useSettings, type Language, type Currency, type ThemeMode } from '@/contexts/SettingsContext';
+import { useSettings, type Language, type Currency, type ThemeMode, type DateFormat, type PanelId } from '@/contexts/SettingsContext';
 import { useNotification } from '@/contexts/NotificationContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useDeleteAccountMutation } from '@/store/apiSlice';
@@ -33,9 +39,23 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
   const router = useRouter();
   const { signOut } = useAuth();
-  const { language, currency, themeMode, setLanguage, setCurrency, setThemeMode } = useSettings();
+  const { language, currency, themeMode, dateFormat, panelOrder, setLanguage, setCurrency, setThemeMode, setDateFormat, setPanelOrder } = useSettings();
   const { showNotification } = useNotification();
   const { t } = useTranslation();
+
+  const panelLabels: Record<PanelId, string> = {
+    chart: t('panelChart'),
+    table: t('panelTable'),
+    portfolios: t('panelPortfolios'),
+  };
+
+  const movePanel = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= panelOrder.length) return;
+    const next = [...panelOrder];
+    [next[index], next[target]] = [next[target], next[index]];
+    setPanelOrder(next);
+  };
   const [deleteAccount] = useDeleteAccountMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -117,6 +137,64 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               <MenuItem value="PLN">PLN (z&#322;)</MenuItem>
             </Select>
           </FormControl>
+
+          {/* Date format */}
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+            {t('dateFormatLabel')}
+          </Typography>
+          <FormControl fullWidth size="small" sx={{ mb: 3 }}>
+            <Select
+              value={dateFormat}
+              onChange={(e) => setDateFormat(e.target.value as DateFormat)}
+            >
+              <MenuItem value="DD/MM/YYYY">DD/MM/YYYY</MenuItem>
+              <MenuItem value="MM/DD/YYYY">MM/DD/YYYY</MenuItem>
+              <MenuItem value="YYYY/MM/DD">YYYY/MM/DD</MenuItem>
+            </Select>
+          </FormControl>
+
+          {/* Panel order */}
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+            {t('panelOrderLabel')}
+          </Typography>
+          <List disablePadding sx={{ mb: 3 }}>
+            {panelOrder.map((id, idx) => (
+              <ListItem
+                key={id}
+                sx={{
+                  px: 1,
+                  py: 0.5,
+                  borderRadius: 1,
+                  mb: 0.5,
+                  bgcolor: 'action.hover',
+                }}
+                secondaryAction={
+                  <Box>
+                    <IconButton
+                      size="small"
+                      disabled={idx === 0}
+                      onClick={() => movePanel(idx, -1)}
+                    >
+                      <ArrowUpwardIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      disabled={idx === panelOrder.length - 1}
+                      onClick={() => movePanel(idx, 1)}
+                    >
+                      <ArrowDownwardIcon fontSize="small" />
+                    </IconButton>
+                  </Box>
+                }
+              >
+                <DragIndicatorIcon fontSize="small" sx={{ color: 'text.disabled', mr: 1 }} />
+                <ListItemText
+                  primary={panelLabels[id]}
+                  primaryTypographyProps={{ variant: 'body2', fontWeight: 500 }}
+                />
+              </ListItem>
+            ))}
+          </List>
 
           <Divider sx={{ my: 2 }} />
 

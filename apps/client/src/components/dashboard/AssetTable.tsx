@@ -15,15 +15,9 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from '@/hooks/useTranslation';
-import type { Asset, AssetType } from '@/store/apiSlice';
-import type { TranslationKey } from '@/i18n/en';
-
-const TYPE_LABEL_KEYS: Record<AssetType, TranslationKey> = {
-  STOCK: 'assetStock',
-  CRYPTO: 'assetCrypto',
-  CASH: 'assetCash',
-  METAL: 'assetMetal',
-};
+import { useSettings } from '@/contexts/SettingsContext';
+import type { Asset } from '@/store/apiSlice';
+import { TYPE_LABEL_KEYS } from './chartConstants';
 
 interface AssetTableProps {
   assets: Asset[];
@@ -34,12 +28,13 @@ interface AssetTableProps {
 
 export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTableProps) {
   const { t } = useTranslation();
+  const { formatDate } = useSettings();
 
   return (
     <TableContainer component={Paper} sx={{ mt: 3, boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
       <Table size="small">
         <TableHead>
-          <TableRow sx={{ bgcolor: 'grey.50' }}>
+          <TableRow sx={{ bgcolor: 'action.hover' }}>
             <TableCell><strong>{t('tableSymbol')}</strong></TableCell>
             <TableCell><strong>{t('tableAmount')}</strong></TableCell>
             <TableCell><strong>{t('tableType')}</strong></TableCell>
@@ -60,7 +55,7 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
                 <TableCell sx={{ fontWeight: 600 }}>{a.symbol}</TableCell>
                 <TableCell>{a.amount}</TableCell>
                 <TableCell>{t(TYPE_LABEL_KEYS[a.type])}</TableCell>
-                <TableCell>{new Date(a.purchaseDate).toLocaleDateString()}</TableCell>
+                <TableCell>{formatDate(a.purchaseDate)}</TableCell>
                 <TableCell sx={{ color: a.description ? 'text.primary' : 'text.disabled' }}>
                   {a.description || '—'}
                 </TableCell>

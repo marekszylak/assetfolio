@@ -17,6 +17,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       },
       lazyConnect: true,
     });
+    // Prevent unhandled 'error' event spam when Redis is unreachable
+    this.client.on('error', () => {});
   }
 
   async onModuleInit() {

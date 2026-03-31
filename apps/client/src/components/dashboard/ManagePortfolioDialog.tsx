@@ -80,9 +80,9 @@ export function ManagePortfolioDialog({
 
   return (
     <Dialog open={!!portfolio} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{portfolio.name} – {t('manageAssets')}</DialogTitle>
+      <DialogTitle sx={{ color: 'text.primary' }}>{portfolio.name} – {t('manageAssets')}</DialogTitle>
       <DialogContent>
-        <Typography variant="subtitle2" sx={{ mt: 1, mb: 2 }}>
+        <Typography variant="subtitle2" sx={{ mt: 1, mb: 2, color: 'text.secondary' }}>
           {editingAsset ? t('editAssetTitle') : t('addAssetTitle')}
         </Typography>
         <AssetForm

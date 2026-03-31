@@ -33,7 +33,7 @@ const en = {
 
   // Asset form
   typeLabel: 'Type',
-  symbolLabel: 'Symbol',
+  symbolLabel: 'Asset',
   symbolPlaceholder: 'Search...',
   amountLabel: 'Amount',
   dateLabel: 'Date',
@@ -50,11 +50,17 @@ const en = {
   assetMetal: 'Metals',
 
   // Asset table
+  tableAsset: 'Asset',
   tableType: 'Type',
-  tableSymbol: 'Symbol',
+  tableSymbol: 'Asset',
+  tablePortfolio: 'Portfolio',
   tableAmount: 'Amount',
   tableDate: 'Date',
   tableDescription: 'Description',
+  tablePrice: 'Price',
+  tableValue: 'Value',
+  tablePortfolioPercent: '% Portfolio',
+  tableTotalPercent: '% Total',
   tableNoAssets: 'No assets yet. Add your first one above.',
 
   // Pie chart
@@ -72,6 +78,11 @@ const en = {
   themeDark: 'Dark',
   language: 'Language',
   currency: 'Currency',
+  dateFormatLabel: 'Date format',
+  panelOrderLabel: 'Panel order',
+  panelChart: 'Chart',
+  panelTable: 'Table',
+  panelPortfolios: 'Portfolios',
   logout: 'Log out',
   deleteAccount: 'Delete account',
   deleteAccountConfirmTitle: 'Delete account?',
@@ -84,6 +95,10 @@ const en = {
   confirmDeleteAssetTitle: 'Delete asset?',
   confirmDeleteAssetMessage: 'This asset will be permanently removed from the portfolio.',
   confirm: 'Confirm',
+
+  // Portfolio filter
+  filterPortfolios: 'Portfolios',
+  allPortfolios: 'All portfolios',
 
   // Notifications
   portfolioCreated: 'Portfolio created',

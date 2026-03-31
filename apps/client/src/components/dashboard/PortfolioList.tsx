@@ -53,7 +53,7 @@ export function PortfolioList({
           </CardContent>
         </Card>
       ) : (
-        <Grid container spacing={2}>
+        <Grid container spacing={2} sx={{ mb: 3 }}>
           {portfolios.map((p, i) => (
             <Fade in key={p.id} timeout={300 + i * 80}>
               <Grid size={{ xs: 12, md: 6 }}>
