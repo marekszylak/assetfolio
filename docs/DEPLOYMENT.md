@@ -749,7 +749,7 @@ Or if using the Docker migrate service, update `DATABASE_URL` in `.env.productio
 
 ## Phase 4: GitLab CI/CD
 
-> **Ordering with EC2:** Add `EC2_HOST` (Elastic IP from Phase 5) **after** the instance exists. You can still push the repo, add `.gitlab-ci.yml`, and run **build** jobs on `main` first — images land in the Container Registry **without** a live server. The manual **deploy** job only makes sense once Phase 5 is done and `.env.production` on EC2 includes `ASSETFOLIO_*`.
+> **Ordering with EC2:** Add `EC2_HOST` (Elastic IP from Phase 5) **after** the instance exists. You can still push the repo, add `.gitlab-ci.yml`, and run **build** jobs on `master` first — images land in the Container Registry **without** a live server. The manual **deploy** job only makes sense once Phase 5 is done and `.env.production` on EC2 includes `ASSETFOLIO_*`.
 
 ### 4.1 Push Repository to GitLab
 
@@ -758,7 +758,7 @@ Or if using the Docker migrate service, update `DATABASE_URL` in `.env.productio
 
 ```bash
 git remote add gitlab https://gitlab.com/your-username/assetfolio.git
-git push gitlab main
+git push gitlab master
 ```
 
 ### 4.2 GitLab CI Variables
@@ -783,8 +783,6 @@ Go to **Settings → CI/CD → Variables** and add:
 | `FINNHUB_API_KEY`            | Your key                     | Yes       | Yes    |
 | `COINGECKO_API_KEY`          | Your key                     | Yes       | Yes    |
 | `GOLDAPI_KEY`                | Your key                     | Yes       | Yes    |
-
-The Polish guide uses `EC2_SSH_KEY` for the same PEM contents — mirror whatever name your `.gitlab-ci.yml` expects.
 
 On EC2, `ASSETFOLIO_API_IMAGE` and `ASSETFOLIO_CLIENT_IMAGE` in `.env.production` must target the **same** GitLab project registry as `CI_REGISTRY_IMAGE` in the pipeline (e.g. `registry.gitlab.com/your-username/assetfolio/api:latest`).
 
@@ -813,7 +811,7 @@ test:api:
     - pnpm --filter api run test
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "master"
 
 test:client:
   stage: test
@@ -825,7 +823,7 @@ test:client:
     - pnpm --filter client run lint
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "master"
 
 # --------------- BUILD ---------------
 build:api:
@@ -840,7 +838,7 @@ build:api:
     - docker push $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA
     - docker push $CI_REGISTRY_IMAGE/api:latest
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "master"
 
 build:client:
   stage: build
@@ -863,7 +861,7 @@ build:client:
     - docker push $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHA
     - docker push $CI_REGISTRY_IMAGE/client:latest
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "master"
 
 # --------------- DEPLOY ---------------
 deploy:production:
@@ -881,14 +879,14 @@ deploy:production:
       ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
       set -e
       cd ~/assetfolio
-      git pull origin main
+      git pull origin master
       docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
       docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
       docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
       docker image prune -f
       EOF
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "master"
       when: manual
   environment:
     name: production
@@ -896,14 +894,16 @@ deploy:production:
 ```
 
 Key points:
-- **Test stage** runs on every merge request and push to `main`.
+- **Test stage** runs on every merge request and push to `master`.
 - **Build stage** builds Docker images and pushes them to **GitLab Container Registry** (free, unlimited storage).
 - **Deploy stage** is **manual** (`when: manual`) — you click a button in the GitLab UI to deploy. This prevents accidental deploys.
 - GitLab free tier provides **400 CI/CD minutes/month** — more than enough for a project of this size.
 
 ### 4.4 How the Pipeline Works
 
-1. **Test** — runs on every merge request and push to `main` (lint + tests).
+**Branch:** This project’s CI targets **`master`** for **build** and **deploy** (tests also run on merge requests). Use **Run pipeline → `master`** if you do not use a `main` branch.
+
+1. **Test** — runs on every merge request and push to `master` (lint + tests).
 2. **Build** — builds Docker images and pushes them to GitLab Container Registry.
 3. **Deploy** — manual job: SSH to EC2, `git pull`, `docker login` to GitLab Registry, **`docker compose pull`** for `api` and `client`, **`up -d`** (no on-server build), `docker image prune`.
 
@@ -1118,7 +1118,7 @@ networks:
 
 ### 5.8 Deploy on EC2 (pull + up, no on-server build)
 
-**Order:** Push the repo to GitLab and run a pipeline on `main` so **build** jobs push images to the Container Registry. Without that, `docker pull` will fail.
+**Order:** Push the repo to GitLab and run a pipeline on `master` so **build** jobs push images to the Container Registry. Without that, `docker pull` will fail.
 
 On EC2, log in to GitLab Registry (use a [Personal Access Token](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html) with `read_registry`, or a [Deploy Token](https://docs.gitlab.com/ee/user/project/deploy_tokens/) with `read_registry` — not your web UI password):
 
@@ -1300,7 +1300,7 @@ In the AWS Console → Cognito → User Pool → App client settings, update:
 
 ### 6.9 Rebuild Docker Images with Domain URLs
 
-`NEXT_PUBLIC_*` values are baked in at **client image build time** in GitLab CI. After updating `.env.production` on EC2 and CI variables, run a new pipeline on `main`, then on the server:
+`NEXT_PUBLIC_*` values are baked in at **client image build time** in GitLab CI. After updating `.env.production` on EC2 and CI variables, run a new pipeline on `master`, then on the server:
 
 ```bash
 cd ~/assetfolio
