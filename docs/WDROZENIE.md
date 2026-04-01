@@ -854,7 +854,7 @@ Migracje uruchamiamy z instancji EC2 (faza 5) lub z lokalnego komputera przez tu
 # Z EC2 (po SSH), z katalogu repozytorium — wymaga wcześniejszego pobrania obrazu api z rejestru (§ 5.8):
 cd /home/ubuntu/assetfolio
 docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
-  api sh -c "npx prisma migrate deploy"
+  api sh -c "./node_modules/.bin/prisma migrate deploy"
 ```
 
 Alternatywnie, bezpośrednio z klientem Prisma:
@@ -1269,14 +1269,17 @@ cd /home/ubuntu/assetfolio
 docker compose -f docker-compose.ec2.yml --env-file .env.production pull
 docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
 
-# Sprawdzenie logów
-docker compose -f docker-compose.ec2.yml logs -f api
-docker compose -f docker-compose.ec2.yml logs -f client
+# Status i logi (bez --env-file Compose nie widzi ASSETFOLIO_* i zgłasza błąd „neither an image nor a build”)
+docker compose -f docker-compose.ec2.yml --env-file .env.production ps
+docker compose -f docker-compose.ec2.yml --env-file .env.production logs -f api
+docker compose -f docker-compose.ec2.yml --env-file .env.production logs -f client
 
 # Migracja bazy danych (jednorazowo lub po nowych migracjach)
 docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
-  api sh -c "npx prisma migrate deploy"
+  api sh -c "./node_modules/.bin/prisma migrate deploy"
 ```
+
+`DATABASE_URL` musi być w `.env.production`. Obraz API zawiera `prisma.config.ts` i pakiet `prisma` (żeby CLI nie pobierało się przez `npx`).
 
 Sprawdź, czy wszystko działa:
 
@@ -3182,7 +3185,7 @@ Krok po kroku:
 
 1. **Zatrzymaj Docker Compose** na EC2:
    ```bash
-   docker compose -f docker-compose.ec2.yml down
+   docker compose -f docker-compose.ec2.yml --env-file .env.production down
    ```
 
 2. **Skopiuj manifesty k8s** na EC2:

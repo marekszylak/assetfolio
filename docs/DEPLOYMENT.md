@@ -1133,8 +1133,8 @@ cd ~/assetfolio
 docker compose -f docker-compose.ec2.yml --env-file .env.production pull
 docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
 
-docker compose -f docker-compose.ec2.yml ps
-docker compose -f docker-compose.ec2.yml logs -f
+docker compose -f docker-compose.ec2.yml --env-file .env.production ps
+docker compose -f docker-compose.ec2.yml --env-file .env.production logs -f
 ```
 
 ### 5.9 Run Migrations Against RDS
@@ -1142,8 +1142,10 @@ docker compose -f docker-compose.ec2.yml logs -f
 ```bash
 cd ~/assetfolio
 docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
-  api sh -c "npx prisma migrate deploy"
+  api sh -c "./node_modules/.bin/prisma migrate deploy"
 ```
+
+`DATABASE_URL` must be set in `.env.production`. The API image includes `prisma.config.ts` and the `prisma` package so the CLI does not need a separate `npx` download.
 
 Uses the same **api** image from the registry as production (images must be pulled first).
 
