@@ -11,7 +11,15 @@ export class PrismaService
 {
   constructor(config: ConfigService) {
     const connectionString = config.get<string>('DATABASE_URL');
-    const pool = new Pool({ connectionString });
+    if (!connectionString) {
+      throw new Error('DATABASE_URL is not set');
+    }
+    // RDS TLS: Node does not trust the AWS chain without their CA bundle; pg treats sslmode=require like verify-full.
+    const isAwsRds = /\.rds\.amazonaws\.com\b/i.test(connectionString);
+    const pool = new Pool({
+      connectionString,
+      ...(isAwsRds ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
     const adapter = new PrismaPg(pool);
     super({ adapter });
   }
