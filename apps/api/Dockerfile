@@ -30,6 +30,8 @@ ENV NODE_ENV=production
 COPY --from=builder /prod/api/node_modules ./node_modules
 COPY --from=builder /app/apps/api/dist ./dist
 COPY --from=builder /app/apps/api/prisma ./prisma
+# Prisma 7: migrate deploy reads datasource.url from prisma.config.ts (not in schema.prisma)
+COPY --from=builder /app/apps/api/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /prod/api/package.json ./
 
 EXPOSE 4000

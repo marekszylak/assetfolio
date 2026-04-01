@@ -1,5 +1,6 @@
 # Production on EC2: images are built in GitLab CI and pulled from the Container Registry.
 # Set ASSETFOLIO_API_IMAGE / ASSETFOLIO_CLIENT_IMAGE in .env.production (see WDROZENIE / DEPLOYMENT).
+# Always run: docker compose -f docker-compose.ec2.yml --env-file .env.production
 services:
   api:
     image: ${ASSETFOLIO_API_IMAGE}
