@@ -22,6 +22,8 @@ test:lint:
     - corepack enable && corepack prepare pnpm@9.0.0 --activate
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
+    # Prisma client lives in gitignored src/generated — ESLint/typecheck needs it
+    - cd apps/api && npx prisma generate
   script:
     - pnpm lint
   only:
