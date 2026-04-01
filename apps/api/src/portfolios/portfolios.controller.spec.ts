@@ -19,7 +19,9 @@ describe('PortfoliosController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PortfoliosController],
-      providers: [{ provide: PortfoliosService, useValue: mockPortfoliosService }],
+      providers: [
+        { provide: PortfoliosService, useValue: mockPortfoliosService },
+      ],
     }).compile();
 
     controller = module.get<PortfoliosController>(PortfoliosController);

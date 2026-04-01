@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
@@ -26,7 +31,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       await this.client.connect();
       this.logger.log('Redis connected');
     } catch (err) {
-      this.logger.error('Redis connection failed – falling back to no-cache', err);
+      this.logger.error(
+        'Redis connection failed – falling back to no-cache',
+        err,
+      );
     }
   }
 
@@ -59,7 +67,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async set<T>(key: string, data: T, ttlSeconds: number): Promise<void> {
     if (!this.isConnected) return;
     try {
-      await this.client.set(key, JSON.stringify(data), 'EX', Math.round(ttlSeconds));
+      await this.client.set(
+        key,
+        JSON.stringify(data),
+        'EX',
+        Math.round(ttlSeconds),
+      );
     } catch (err) {
       this.logger.warn(`Redis SET failed for key "${key}"`, err);
     }

@@ -131,14 +131,20 @@ describe('GoldApiProvider', () => {
 
   describe('API fetcher (via getOrFetch callback)', () => {
     it('should fetch and parse GoldAPI response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
+        fetcher(),
+      );
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({ price: 2050.25, currency: 'USD' }),
       });
 
       const result = await provider.getQuote('XAU');
-      expect(result).toEqual({ symbol: 'XAU', price: 2050.25, currency: 'USD' });
+      expect(result).toEqual({
+        symbol: 'XAU',
+        price: 2050.25,
+        currency: 'USD',
+      });
       expect(mockFetch).toHaveBeenCalledWith(
         'https://www.goldapi.io/api/XAU/USD',
         expect.objectContaining({
@@ -150,7 +156,9 @@ describe('GoldApiProvider', () => {
     });
 
     it('should return null on API error', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
+        fetcher(),
+      );
       mockFetch.mockResolvedValue({ ok: false, status: 403 });
 
       const result = await provider.getQuote('XAU');

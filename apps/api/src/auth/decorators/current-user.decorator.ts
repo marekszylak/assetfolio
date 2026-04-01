@@ -7,7 +7,10 @@ export interface JwtUser {
 }
 
 export const CurrentUser = createParamDecorator(
-  (data: keyof JwtUser | undefined, ctx: ExecutionContext): JwtUser | string => {
+  (
+    data: keyof JwtUser | undefined,
+    ctx: ExecutionContext,
+  ): JwtUser | string => {
     const request = ctx.switchToHttp().getRequest();
     const user = request.user as JwtUser;
     return data ? (user?.[data] ?? user) : user;

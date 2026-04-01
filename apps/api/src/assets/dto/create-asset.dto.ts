@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { AssetType } from '../../generated/prisma';
 
 export class CreateAssetDto {
@@ -17,7 +25,10 @@ export class CreateAssetDto {
   @IsNumber()
   amount: number;
 
-  @ApiPropertyOptional({ example: '2026-01-30', description: 'Purchase date (ISO format). Defaults to today.' })
+  @ApiPropertyOptional({
+    example: '2026-01-30',
+    description: 'Purchase date (ISO format). Defaults to today.',
+  })
   @IsDateString()
   @IsOptional()
   purchaseDate?: string;

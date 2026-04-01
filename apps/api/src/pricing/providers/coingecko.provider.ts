@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PriceProvider, SymbolInfo, QuoteResult } from '../interfaces/price-provider.interface';
+import type {
+  PriceProvider,
+  SymbolInfo,
+  QuoteResult,
+} from '../interfaces/price-provider.interface';
 import { PricingCacheService } from '../cache/pricing-cache.service';
 
 const BASE_URL = 'https://api.coingecko.com/api/v3';
@@ -39,7 +43,11 @@ export class CoinGeckoProvider implements PriceProvider {
       { headers: this.headers },
     );
     if (!res.ok) throw new Error(`CoinGecko API error: ${res.status}`);
-    const data = (await res.json()) as { id: string; symbol: string; name: string }[];
+    const data = (await res.json()) as {
+      id: string;
+      symbol: string;
+      name: string;
+    }[];
     return data.map((c) => ({
       id: c.id,
       symbol: c.symbol.toUpperCase(),
@@ -78,7 +86,9 @@ export class CoinGeckoProvider implements PriceProvider {
 
     for (const sym of symbols) {
       const upper = sym.toUpperCase();
-      const cached = await this.cache.get<QuoteResult>(`coingecko:quote:${upper}`);
+      const cached = await this.cache.get<QuoteResult>(
+        `coingecko:quote:${upper}`,
+      );
       if (cached) {
         result.set(upper, cached);
       } else {
@@ -101,7 +111,11 @@ export class CoinGeckoProvider implements PriceProvider {
       for (const item of toFetch) {
         const price = data[item.id]?.usd;
         if (price !== undefined) {
-          const quote: QuoteResult = { symbol: item.symbol, price, currency: 'USD' };
+          const quote: QuoteResult = {
+            symbol: item.symbol,
+            price,
+            currency: 'USD',
+          };
           await this.cache.set(
             `coingecko:quote:${item.symbol}`,
             quote,

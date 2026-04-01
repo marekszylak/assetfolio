@@ -12,6 +12,7 @@ import {
   Stack,
   useTheme,
 } from '@mui/material';
+import type { SxProps, Theme } from '@mui/material/styles';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import SettingsBrightnessIcon from '@mui/icons-material/SettingsBrightness';
@@ -219,7 +220,7 @@ export default function LoginPage() {
 
                 '--amplify-radii-small': '10px',
                 '--amplify-radii-medium': '12px',
-              } as any}
+              } as SxProps<Theme>}
             >
               <Authenticator
                 socialProviders={

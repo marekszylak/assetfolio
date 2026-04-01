@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PriceProvider, SymbolInfo, QuoteResult } from '../interfaces/price-provider.interface';
+import type {
+  PriceProvider,
+  SymbolInfo,
+  QuoteResult,
+} from '../interfaces/price-provider.interface';
 import { PricingCacheService } from '../cache/pricing-cache.service';
 
 const BASE_URL = 'https://www.goldapi.io/api';

@@ -73,7 +73,7 @@ export const apiSlice = createApi({
   }),
   tagTypes: ['Portfolios', 'Portfolio'],
   endpoints: (builder) => ({
-    getUsers: builder.query<any[], void>({
+    getUsers: builder.query<{ id: string; email: string; createdAt: string; updatedAt: string }[], void>({
       query: () => '/users',
     }),
     getAuthMe: builder.query<{ sub: string; email?: string; userId: string }, void>({

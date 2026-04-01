@@ -1,12 +1,15 @@
 import type { NextConfig } from "next";
+import { existsSync } from "fs";
 import { resolve } from "path";
+import { config as dotenvConfig } from "dotenv";
 
 // Load root .env (single source for all env vars)
-require("dotenv").config({
-  path: [resolve(process.cwd(), "../../.env"), resolve(process.cwd(), ".env")].find(
-    (p) => require("fs").existsSync(p)
-  ),
-});
+const envPath = [resolve(process.cwd(), "../../.env"), resolve(process.cwd(), ".env")].find((p) =>
+  existsSync(p),
+);
+if (envPath) {
+  dotenvConfig({ path: envPath });
+}
 
 const nextConfig: NextConfig = {
   output: 'standalone',

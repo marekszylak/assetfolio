@@ -138,7 +138,10 @@ describe('PricingCacheService', () => {
 
       let resolveFirst: (v: string) => void;
       const fetcher = jest.fn().mockImplementation(
-        () => new Promise<string>((r) => { resolveFirst = r; }),
+        () =>
+          new Promise<string>((r) => {
+            resolveFirst = r;
+          }),
       );
 
       // Two concurrent calls for stale data

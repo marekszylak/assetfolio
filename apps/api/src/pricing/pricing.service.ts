@@ -1,5 +1,9 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import type { PriceProvider, SymbolInfo, QuoteResult } from './interfaces/price-provider.interface';
+import type {
+  PriceProvider,
+  SymbolInfo,
+  QuoteResult,
+} from './interfaces/price-provider.interface';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { ExchangeRateProvider } from './providers/exchange-rate.provider';
 import { FinnhubProvider } from './providers/finnhub.provider';
@@ -66,13 +70,15 @@ export class PricingService {
     }
 
     // Fetch quotes per type
-    const promises = Array.from(grouped.entries()).map(async ([type, symbols]) => {
-      const provider = this.getProvider(type);
-      const quotes = await provider.getQuotes(symbols);
-      for (const [sym, quote] of quotes) {
-        result[`${type}:${sym}`] = quote;
-      }
-    });
+    const promises = Array.from(grouped.entries()).map(
+      async ([type, symbols]) => {
+        const provider = this.getProvider(type);
+        const quotes = await provider.getQuotes(symbols);
+        for (const [sym, quote] of quotes) {
+          result[`${type}:${sym}`] = quote;
+        }
+      },
+    );
 
     await Promise.all(promises);
     return result;
@@ -81,7 +87,10 @@ export class PricingService {
   /**
    * Get the exchange rate from one currency to another.
    */
-  async getExchangeRate(from: string, to: string): Promise<{ from: string; to: string; rate: number }> {
+  async getExchangeRate(
+    from: string,
+    to: string,
+  ): Promise<{ from: string; to: string; rate: number }> {
     const rate = await this.exchangeRate.getRate(from, to);
     return { from: from.toUpperCase(), to: to.toUpperCase(), rate };
   }
@@ -98,7 +107,7 @@ export class PricingService {
     if (portfolio.userId !== userId) throw new BadRequestException('Forbidden');
 
     const assetsForQuote = portfolio.assets.map((a) => ({
-      type: a.type as AssetType,
+      type: a.type,
       symbol: a.symbol,
     }));
 

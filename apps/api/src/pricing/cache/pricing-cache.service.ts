@@ -25,12 +25,12 @@ export class PricingCacheService {
   private readonly refreshing = new Set<string>();
 
   static readonly TTL = {
-    FINNHUB_QUOTE:     { soft: 15 * 60,       hard: 30 * 60 }       as CacheTtl,
-    FINNHUB_SYMBOLS:   { soft: 24 * 3600,     hard: 48 * 3600 }     as CacheTtl,
-    COINGECKO_QUOTE:   { soft: 10 * 60,       hard: 20 * 60 }       as CacheTtl,
-    COINGECKO_SYMBOLS: { soft: 12 * 3600,     hard: 24 * 3600 }     as CacheTtl,
-    EXCHANGE_RATE:     { soft: 24 * 3600,     hard: 48 * 3600 }     as CacheTtl,
-    GOLDAPI_QUOTE:     { soft: 48 * 3600,     hard: 7 * 24 * 3600 } as CacheTtl,
+    FINNHUB_QUOTE: { soft: 15 * 60, hard: 30 * 60 } as CacheTtl,
+    FINNHUB_SYMBOLS: { soft: 24 * 3600, hard: 48 * 3600 } as CacheTtl,
+    COINGECKO_QUOTE: { soft: 10 * 60, hard: 20 * 60 } as CacheTtl,
+    COINGECKO_SYMBOLS: { soft: 12 * 3600, hard: 24 * 3600 } as CacheTtl,
+    EXCHANGE_RATE: { soft: 24 * 3600, hard: 48 * 3600 } as CacheTtl,
+    GOLDAPI_QUOTE: { soft: 48 * 3600, hard: 7 * 24 * 3600 } as CacheTtl,
   } as const;
 
   constructor(private readonly redis: RedisService) {}
@@ -77,7 +77,9 @@ export class PricingCacheService {
     await this.redis.set(key, envelope, ttl.hard);
   }
 
-  private async getRaw<T>(key: string): Promise<{ data: T; stale: boolean } | null> {
+  private async getRaw<T>(
+    key: string,
+  ): Promise<{ data: T; stale: boolean } | null> {
     const envelope = await this.redis.get<CacheEnvelope<T>>(key);
     if (!envelope) return null;
 

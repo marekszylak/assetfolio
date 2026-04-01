@@ -79,7 +79,11 @@ describe('FinnhubProvider', () => {
 
   describe('getQuote', () => {
     it('should use getOrFetch with FINNHUB_QUOTE TTL', async () => {
-      mockCache.getOrFetch.mockResolvedValue({ symbol: 'AAPL', price: 150, currency: 'USD' });
+      mockCache.getOrFetch.mockResolvedValue({
+        symbol: 'AAPL',
+        price: 150,
+        currency: 'USD',
+      });
 
       const result = await provider.getQuote('aapl');
       expect(result).toEqual({ symbol: 'AAPL', price: 150, currency: 'USD' });
@@ -106,8 +110,16 @@ describe('FinnhubProvider', () => {
 
       const result = await provider.getQuotes(['AAPL', 'MSFT']);
       expect(result.size).toBe(2);
-      expect(result.get('AAPL')).toEqual({ symbol: 'AAPL', price: 150, currency: 'USD' });
-      expect(result.get('MSFT')).toEqual({ symbol: 'MSFT', price: 300, currency: 'USD' });
+      expect(result.get('AAPL')).toEqual({
+        symbol: 'AAPL',
+        price: 150,
+        currency: 'USD',
+      });
+      expect(result.get('MSFT')).toEqual({
+        symbol: 'MSFT',
+        price: 300,
+        currency: 'USD',
+      });
     });
 
     it('should skip symbols that return null', async () => {
@@ -123,7 +135,9 @@ describe('FinnhubProvider', () => {
 
   describe('API fetcher (via getOrFetch callback)', () => {
     it('should fetch and parse Finnhub quote response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
+        fetcher(),
+      );
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({ c: 155.5, h: 157, l: 154, o: 156 }),
@@ -134,7 +148,9 @@ describe('FinnhubProvider', () => {
     });
 
     it('should return null for zero-price response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
+        fetcher(),
+      );
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({ c: 0, h: 0, l: 0, o: 0 }),
@@ -145,10 +161,14 @@ describe('FinnhubProvider', () => {
     });
 
     it('should throw on non-ok API response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
+        fetcher(),
+      );
       mockFetch.mockResolvedValue({ ok: false, status: 429 });
 
-      await expect(provider.getQuote('AAPL')).rejects.toThrow('Finnhub quote error: 429');
+      await expect(provider.getQuote('AAPL')).rejects.toThrow(
+        'Finnhub quote error: 429',
+      );
     });
   });
 });

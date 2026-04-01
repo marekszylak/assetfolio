@@ -8,6 +8,7 @@ const mockClient = {
   get: jest.fn(),
   set: jest.fn(),
   del: jest.fn(),
+  on: jest.fn(),
   status: 'ready',
 };
 
@@ -31,7 +32,7 @@ describe('RedisService', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn((key: string, def?: any) => {
+            get: jest.fn((key: string, def?: unknown): unknown => {
               if (key === 'REDIS_HOST') return 'localhost';
               if (key === 'REDIS_PORT') return 6379;
               return def;

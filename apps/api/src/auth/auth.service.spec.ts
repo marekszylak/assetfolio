@@ -39,7 +39,10 @@ describe('AuthService', () => {
       };
       mockPrisma.user.upsert.mockResolvedValue(user);
 
-      const result = await service.syncUser('cognito-sub-123', 'test@example.com');
+      const result = await service.syncUser(
+        'cognito-sub-123',
+        'test@example.com',
+      );
 
       expect(result).toEqual(user);
       expect(mockPrisma.user.upsert).toHaveBeenCalledWith({
