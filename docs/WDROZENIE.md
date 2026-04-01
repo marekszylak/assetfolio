@@ -869,7 +869,7 @@ npx prisma migrate deploy
 
 ## Faza 4: GitLab CI/CD
 
-> **Kolejność z EC2:** Zmienną `EC2_HOST` (Elastic IP z fazy 5) możesz dodać **dopiero po utworzeniu instancji**. Wcześniej warto już wypchnąć repozytorium, utworzyć `.gitlab-ci.yml` i uruchomić joby **build** na `main` — obrazy trafią do Container Registry **bez** działającego serwera. Ręczny job **deploy** ma sens dopiero, gdy faza 5 jest zakończona i na EC2 leży `.env.production` z `ASSETFOLIO_*`.
+> **Kolejność z EC2:** Zmienną `EC2_HOST` (Elastic IP z fazy 5) możesz dodać **dopiero po utworzeniu instancji**. Wcześniej warto już wypchnąć repozytorium, utworzyć `.gitlab-ci.yml` i uruchomić joby **build** na `master` — obrazy trafią do Container Registry **bez** działającego serwera. Ręczny job **deploy** ma sens dopiero, gdy faza 5 jest zakończona i na EC2 leży `.env.production` z `ASSETFOLIO_*`.
 
 ### 4.1 Przygotowanie
 
@@ -930,7 +930,7 @@ test:lint:
   script:
     - pnpm lint
   only:
-    - main
+    - master
     - merge_requests
 
 test:api:
@@ -948,7 +948,7 @@ test:api:
   script:
     - pnpm --filter api test
   only:
-    - main
+    - master
     - merge_requests
 
 # ─── STAGE: BUILD ───────────────────────────────────────
@@ -964,7 +964,7 @@ build:api:
     - docker push $API_IMAGE
     - docker push $API_IMAGE_LATEST
   only:
-    - main
+    - master
 
 build:client:
   stage: build
@@ -986,7 +986,7 @@ build:client:
     - docker push $CLIENT_IMAGE
     - docker push $CLIENT_IMAGE_LATEST
   only:
-    - main
+    - master
 
 # ─── STAGE: DEPLOY ──────────────────────────────────────
 deploy:production:
@@ -1004,14 +1004,14 @@ deploy:production:
       ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
       set -e
       cd /home/ubuntu/assetfolio
-      git pull origin main
+      git pull origin master
       docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
       docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
       docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
       docker image prune -f
       EOF
   only:
-    - main
+    - master
   when: manual
   environment:
     name: production
@@ -1019,6 +1019,8 @@ deploy:production:
 ```
 
 ### 4.4 Jak działa pipeline
+
+**Gałąź:** W `.gitlab-ci.yml` joby **build** i **deploy** są ograniczone do **`master`** (testy dodatkowo na merge requestach). Przy **Run pipeline** wybierz **`master`**, jeśli nie masz gałęzi `main`.
 
 1. **test** — uruchamia linter i testy API równolegle
 2. **build** — buduje obrazy Docker i pushuje je do GitLab Container Registry
@@ -1250,7 +1252,7 @@ networks:
 
 ### 5.8 Uruchomienie na EC2 (pull + up, bez build na serwerze)
 
-**Kolejność:** Najpierw wypchnij kod do GitLab i uruchom pipeline na `main`, żeby joby **build** wypchnęły obrazy do Container Registry (faza 4). Bez tego `docker pull` nie znajdzie obrazów.
+**Kolejność:** Najpierw wypchnij kod do GitLab i uruchom pipeline na `master`, żeby joby **build** wypchnęły obrazy do Container Registry (faza 4). Bez tego `docker pull` nie znajdzie obrazów.
 
 Na EC2 zaloguj się do GitLab Registry (jednorazowo lub przy każdej sesji — hasłem może być [Personal Access Token](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html) z zakresem `read_registry`, albo [Deploy Token](https://docs.gitlab.com/ee/user/project/deploy_tokens/) z uprawnieniem `read_registry`; **nie** używaj hasła do konta w przeglądarce):
 
@@ -1452,7 +1454,7 @@ NEXT_PUBLIC_API_URL=https://api.assetfolio.pl
 NEXT_PUBLIC_APP_URL=https://assetfolio.pl
 ```
 
-Obrazy **klienta** muszą być przebudowane w **GitLab CI** (zmienione `NEXT_PUBLIC_*` są wkompilowywane przy `docker build`). Po zielonym pipeline na `main` na EC2:
+Obrazy **klienta** muszą być przebudowane w **GitLab CI** (zmienione `NEXT_PUBLIC_*` są wkompilowywane przy `docker build`). Po zielonym pipeline na `master` na EC2:
 
 ```bash
 cd /home/ubuntu/assetfolio
