@@ -22,7 +22,7 @@ export class RateLimiter {
 
   private cleanup(): void {
     const cutoff = Date.now() - this.windowMs;
-    while (this.timestamps.length > 0 && this.timestamps[0]! < cutoff) {
+    while (this.timestamps.length > 0 && this.timestamps[0] < cutoff) {
       this.timestamps.shift();
     }
   }
@@ -61,7 +61,7 @@ export class RateLimiter {
         this.queue.push({ resolve });
         const delay =
           this.timestamps.length >= this.maxPerWindow
-            ? this.windowMs - (Date.now() - this.timestamps[0]!) + 50
+            ? this.windowMs - (Date.now() - this.timestamps[0]) + 50
             : 100;
         setTimeout(() => this.tryDequeue(), delay);
       });

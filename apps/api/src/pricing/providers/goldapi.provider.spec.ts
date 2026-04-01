@@ -9,8 +9,8 @@ const mockCache = {
   set: jest.fn(),
 };
 
-const mockFetch = jest.fn();
-(global as any).fetch = mockFetch;
+const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
+(globalThis as unknown as { fetch: typeof fetch }).fetch = mockFetch;
 
 describe('GoldApiProvider', () => {
   let provider: GoldApiProvider;
@@ -131,27 +131,35 @@ describe('GoldApiProvider', () => {
 
   describe('API fetcher (via getOrFetch callback)', () => {
     it('should fetch and parse GoldAPI response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
+      mockCache.getOrFetch.mockImplementation(
+        (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
+      );
       mockFetch.mockResolvedValue({
         ok: true,
-        json: async () => ({ price: 2050.25, currency: 'USD' }),
-      });
+        json: () => Promise.resolve({ price: 2050.25, currency: 'USD' }),
+      } as Response);
 
       const result = await provider.getQuote('XAU');
-      expect(result).toEqual({ symbol: 'XAU', price: 2050.25, currency: 'USD' });
-      expect(mockFetch).toHaveBeenCalledWith(
+      expect(result).toEqual({
+        symbol: 'XAU',
+        price: 2050.25,
+        currency: 'USD',
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0]?.[0]).toBe(
         'https://www.goldapi.io/api/XAU/USD',
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            'x-access-token': 'test-gold-key',
-          }),
-        }),
       );
+      const init = mockFetch.mock.calls[0]?.[1];
+      expect(init?.headers).toMatchObject({
+        'x-access-token': 'test-gold-key',
+      });
     });
 
     it('should return null on API error', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) => fetcher());
-      mockFetch.mockResolvedValue({ ok: false, status: 403 });
+      mockCache.getOrFetch.mockImplementation(
+        (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
+      );
+      mockFetch.mockResolvedValue({ ok: false, status: 403 } as Response);
 
       const result = await provider.getQuote('XAU');
       expect(result).toBeNull();

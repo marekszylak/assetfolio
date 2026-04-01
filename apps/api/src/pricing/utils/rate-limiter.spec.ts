@@ -13,12 +13,11 @@ describe('RateLimiter', () => {
     const limiter = new RateLimiter(100, 60_000, 3);
     const order: number[] = [];
 
-    const task = async (id: number) => {
-      await limiter.schedule(async () => {
+    const task = (id: number) =>
+      limiter.schedule(() => {
         order.push(id);
-        return id;
+        return Promise.resolve(id);
       });
-    };
 
     await Promise.all([task(1), task(2), task(3)]);
     expect(order).toEqual([1, 2, 3]);
@@ -48,8 +47,9 @@ describe('RateLimiter', () => {
 
     jest.useRealTimers();
     for (let i = 0; i < 3; i++) {
-      await limiter.schedule(async () => {
+      await limiter.schedule(() => {
         results.push(Date.now());
+        return Promise.resolve();
       });
     }
 
@@ -60,7 +60,7 @@ describe('RateLimiter', () => {
     const limiter = new RateLimiter(10, 60_000, 5);
     jest.useRealTimers();
 
-    const result = await limiter.schedule(async () => 42);
+    const result = await limiter.schedule(() => Promise.resolve(42));
     expect(result).toBe(42);
   });
 
@@ -69,9 +69,7 @@ describe('RateLimiter', () => {
     jest.useRealTimers();
 
     await expect(
-      limiter.schedule(async () => {
-        throw new Error('boom');
-      }),
+      limiter.schedule(() => Promise.reject(new Error('boom'))),
     ).rejects.toThrow('boom');
   });
 
@@ -80,12 +78,10 @@ describe('RateLimiter', () => {
     jest.useRealTimers();
 
     await limiter
-      .schedule(async () => {
-        throw new Error('fail');
-      })
+      .schedule(() => Promise.reject(new Error('fail')))
       .catch(() => {});
 
-    const result = await limiter.schedule(async () => 'ok');
+    const result = await limiter.schedule(() => Promise.resolve('ok'));
     expect(result).toBe('ok');
   });
 

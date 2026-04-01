@@ -89,7 +89,7 @@ export class AssetsService {
     if (dto.symbol) {
       const type = dto.type ?? asset.type;
       const isValid = await this.pricingService.validateSymbol(
-        type as AssetType,
+        type,
         dto.symbol.toUpperCase(),
       );
       if (!isValid) {
@@ -104,9 +104,7 @@ export class AssetsService {
       data: {
         ...dto,
         symbol: dto.symbol?.toUpperCase() ?? asset.symbol,
-        purchaseDate: dto.purchaseDate
-          ? new Date(dto.purchaseDate)
-          : undefined,
+        purchaseDate: dto.purchaseDate ? new Date(dto.purchaseDate) : undefined,
       },
     });
   }

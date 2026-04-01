@@ -21,8 +21,14 @@ export interface CognitoJwtPayload {
 }
 
 @Injectable()
-export class CognitoJwtStrategy extends PassportStrategy(Strategy, 'cognito-jwt') {
-  constructor(config: ConfigService, private authService: AuthService) {
+export class CognitoJwtStrategy extends PassportStrategy(
+  Strategy,
+  'cognito-jwt',
+) {
+  constructor(
+    config: ConfigService,
+    private authService: AuthService,
+  ) {
     const region = config.get<string>('AWS_COGNITO_REGION');
     const userPoolId = config.get<string>('AWS_COGNITO_USER_POOL_ID');
     const clientId = config.get<string>('AWS_COGNITO_CLIENT_ID');

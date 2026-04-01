@@ -26,7 +26,11 @@ export function PortfolioFilter({ portfolios, value, onChange }: PortfolioFilter
       value={value}
       onChange={(_e, newVal) => onChange(newVal)}
       isOptionEqualToValue={(opt, val) => opt.id === val.id}
-      renderOption={({ key, ...optionProps }, option, { selected }) => (
+      renderOption={(props, option, { selected }) => {
+        // MUI passes React's `key` on props; we key by portfolio id
+        const { key: _muiKey, ...optionProps } = props;
+        void _muiKey;
+        return (
         <li key={option.id} {...optionProps} style={{ fontSize: '0.95rem' }}>
           <Checkbox
             icon={<CheckBoxOutlineBlankIcon fontSize="small" />}
@@ -36,7 +40,8 @@ export function PortfolioFilter({ portfolios, value, onChange }: PortfolioFilter
           />
           {option.name}
         </li>
-      )}
+        );
+      }}
       renderInput={(params) => (
         <TextField
           {...params}

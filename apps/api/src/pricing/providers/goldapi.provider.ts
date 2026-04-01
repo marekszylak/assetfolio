@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PriceProvider, SymbolInfo, QuoteResult } from '../interfaces/price-provider.interface';
+import type {
+  PriceProvider,
+  SymbolInfo,
+  QuoteResult,
+} from '../interfaces/price-provider.interface';
 import { PricingCacheService } from '../cache/pricing-cache.service';
 
 const BASE_URL = 'https://www.goldapi.io/api';
@@ -33,11 +37,13 @@ export class GoldApiProvider implements PriceProvider {
     }
   }
 
-  async getSymbols(search?: string): Promise<SymbolInfo[]> {
-    if (!search) return METALS;
+  getSymbols(search?: string): Promise<SymbolInfo[]> {
+    if (!search) return Promise.resolve(METALS);
     const q = search.toUpperCase();
-    return METALS.filter(
-      (m) => m.symbol.includes(q) || m.name.toUpperCase().includes(q),
+    return Promise.resolve(
+      METALS.filter(
+        (m) => m.symbol.includes(q) || m.name.toUpperCase().includes(q),
+      ),
     );
   }
 

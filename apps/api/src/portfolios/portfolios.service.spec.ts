@@ -36,7 +36,13 @@ describe('PortfoliosService', () => {
     it('should create a portfolio', async () => {
       const userId = 'user-1';
       const dto = { name: 'My Portfolio' };
-      const created = { id: 'p1', name: dto.name, userId, createdAt: new Date(), updatedAt: new Date() };
+      const created = {
+        id: 'p1',
+        name: dto.name,
+        userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
 
       mockPrisma.portfolio.create.mockResolvedValue(created);
 
@@ -52,7 +58,9 @@ describe('PortfoliosService', () => {
     it('should throw NotFoundException when portfolio does not exist', async () => {
       mockPrisma.portfolio.findUnique.mockResolvedValue(null);
 
-      await expect(service.findOne('p1', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(service.findOne('p1', 'user-1')).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should throw ForbiddenException when portfolio belongs to another user', async () => {
@@ -64,7 +72,9 @@ describe('PortfoliosService', () => {
         updatedAt: new Date(),
       });
 
-      await expect(service.findOne('p1', 'user-1')).rejects.toThrow(ForbiddenException);
+      await expect(service.findOne('p1', 'user-1')).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('should return portfolio when user owns it', async () => {
@@ -85,7 +95,14 @@ describe('PortfoliosService', () => {
 
   describe('update', () => {
     it('should update a portfolio', async () => {
-      const portfolio = { id: 'p1', userId: 'user-1', name: 'Old', assets: [], createdAt: new Date(), updatedAt: new Date() };
+      const portfolio = {
+        id: 'p1',
+        userId: 'user-1',
+        name: 'Old',
+        assets: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
       const updated = { ...portfolio, name: 'New Name' };
 
       mockPrisma.portfolio.findUnique.mockResolvedValue(portfolio);
@@ -102,18 +119,29 @@ describe('PortfoliosService', () => {
 
   describe('remove', () => {
     it('should delete a portfolio', async () => {
-      const portfolio = { id: 'p1', userId: 'user-1', name: 'Portfolio', assets: [], createdAt: new Date(), updatedAt: new Date() };
+      const portfolio = {
+        id: 'p1',
+        userId: 'user-1',
+        name: 'Portfolio',
+        assets: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
       mockPrisma.portfolio.findUnique.mockResolvedValue(portfolio);
       mockPrisma.portfolio.delete.mockResolvedValue(portfolio);
 
       const result = await service.remove('p1', 'user-1');
       expect(result).toEqual(portfolio);
-      expect(mockPrisma.portfolio.delete).toHaveBeenCalledWith({ where: { id: 'p1' } });
+      expect(mockPrisma.portfolio.delete).toHaveBeenCalledWith({
+        where: { id: 'p1' },
+      });
     });
 
     it('should throw NotFoundException when portfolio does not exist', async () => {
       mockPrisma.portfolio.findUnique.mockResolvedValue(null);
-      await expect(service.remove('p1', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(service.remove('p1', 'user-1')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

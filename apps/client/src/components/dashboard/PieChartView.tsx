@@ -66,14 +66,17 @@ export function PieChartView({ data, currencySymbol, isDark, formatDate, onAsset
 
     slices
       .on('mouseover', function (_event, d) {
-        d3.select(this).transition().duration(150).attr('d', arcHover as any);
+        d3.select(this)
+          .transition()
+          .duration(150)
+          .attr('d', () => arcHover(d) ?? '');
         tooltip.style('opacity', '1').html(buildTooltipHtml(d.data, total, t, formatDate, currencySymbol));
       })
       .on('mousemove', function (event) {
         positionTooltip(tooltipRef.current, tooltip, event);
       })
-      .on('mouseout', function () {
-        d3.select(this).transition().duration(150).attr('d', arc as any);
+      .on('mouseout', function (_event, d) {
+        d3.select(this).transition().duration(150).attr('d', () => arc(d) ?? '');
         tooltip.style('opacity', '0');
       })
       .on('click', function (_event, d) {

@@ -1,6 +1,13 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  startTransition,
+} from 'react';
 
 export type Language = 'en' | 'pl';
 export type Currency = 'USD' | 'EUR' | 'PLN';
@@ -93,12 +100,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const s = loadSettings();
-    setLanguageState(s.language);
-    setCurrencyState(s.currency);
-    setThemeModeState(s.themeMode);
-    setDateFormatState(s.dateFormat);
-    setPanelOrderState(s.panelOrder);
-    setLoaded(true);
+    startTransition(() => {
+      setLanguageState(s.language);
+      setCurrencyState(s.currency);
+      setThemeModeState(s.themeMode);
+      setDateFormatState(s.dateFormat);
+      setPanelOrderState(s.panelOrder);
+      setLoaded(true);
+    });
   }, []);
 
   const setLanguage = useCallback((lang: Language) => {

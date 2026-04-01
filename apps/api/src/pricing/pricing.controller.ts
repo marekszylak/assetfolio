@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AssetType } from '../generated/prisma';
 import { BatchQuoteDto } from './dto/batch-quote.dto';
@@ -32,10 +37,7 @@ export class PricingController {
   @ApiOperation({ summary: 'Get exchange rate between two currencies' })
   @ApiQuery({ name: 'from', example: 'USD' })
   @ApiQuery({ name: 'to', example: 'EUR' })
-  getExchangeRate(
-    @Query('from') from: string,
-    @Query('to') to: string,
-  ) {
+  getExchangeRate(@Query('from') from: string, @Query('to') to: string) {
     return this.pricingService.getExchangeRate(from, to);
   }
 

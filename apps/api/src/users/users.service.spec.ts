@@ -33,11 +33,18 @@ describe('UsersService', () => {
 
   it('should create user', async () => {
     const dto = { email: 'test@example.com' };
-    const created = { id: 'u1', email: dto.email, createdAt: new Date(), updatedAt: new Date() };
+    const created = {
+      id: 'u1',
+      email: dto.email,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
     mockPrisma.user.create.mockResolvedValue(created);
 
     const result = await service.create(dto);
     expect(result).toEqual(created);
-    expect(mockPrisma.user.create).toHaveBeenCalledWith({ data: { email: dto.email } });
+    expect(mockPrisma.user.create).toHaveBeenCalledWith({
+      data: { email: dto.email },
+    });
   });
 });

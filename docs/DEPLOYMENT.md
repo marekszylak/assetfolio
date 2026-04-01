@@ -2,6 +2,8 @@
 
 Complete step-by-step guide for deploying Assetfolio from a local Docker setup to AWS production with CI/CD, monitoring, and advanced cloud services.
 
+**Linear path to a running server:** Phases **1 → 2 → 3 (RDS) → 4 (GitLab: first pipeline with image builds) → 5 (EC2: `pull` / `up`) → 6 (domain + Cloudflare)**. **Phase 7** adds CloudWatch monitoring. **Phases 8–15** are optional add-ons (S3, Lambda, Kubernetes, etc.).
+
 ---
 
 ## Table of Contents
@@ -10,11 +12,11 @@ Complete step-by-step guide for deploying Assetfolio from a local Docker setup t
 - [Prerequisites](#prerequisites)
 - [Phase 1: Docker (Containerization)](#phase-1-docker-containerization)
 - [Phase 2: AWS Foundation (IAM + VPC + Budget)](#phase-2-aws-foundation-iam--vpc--budget)
-- [Phase 3: CloudWatch (Monitoring from Day 1)](#phase-3-cloudwatch-monitoring-from-day-1)
-- [Phase 4: RDS PostgreSQL](#phase-4-rds-postgresql)
+- [Phase 3: RDS PostgreSQL](#phase-3-rds-postgresql)
+- [Phase 4: GitLab CI/CD](#phase-4-gitlab-cicd)
 - [Phase 5: EC2 (Application Server)](#phase-5-ec2-application-server)
 - [Phase 6: Domain + Cloudflare](#phase-6-domain--cloudflare)
-- [Phase 7: GitLab CI/CD](#phase-7-gitlab-cicd)
+- [Phase 7: CloudWatch (Monitoring)](#phase-7-cloudwatch-monitoring)
 - [Phase 8: S3 (File Storage)](#phase-8-s3-file-storage)
 - [Phase 9: CloudFront (S3 Asset CDN)](#phase-9-cloudfront-s3-asset-cdn)
 - [Phase 10: DynamoDB](#phase-10-dynamodb)
@@ -669,120 +671,9 @@ aws ec2 authorize-security-group-ingress --group-id $SG_DB --protocol tcp --port
 
 ---
 
-## Phase 3: CloudWatch (Monitoring from Day 1)
+## Phase 3: RDS PostgreSQL
 
-Set up monitoring **before** deploying anything — you want to catch problems from minute one.
-
-### 3.1 Billing Alarm
-
-CloudWatch **billing** metrics (`AWS/Billing` / `EstimatedCharges`) are stored only in **`us-east-1` (N. Virginia)** and reflect worldwide charges — not in your workload region. Set the CLI region (or `--region`) to `us-east-1` for this section. See [AWS: Create a billing alarm](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/monitor_estimated_charges_with_cloudwatch.html).
-
-First create the SNS topic for billing alerts **in `us-east-1`** (same region as the alarm):
-
-```bash
-# Create the SNS topic and subscribe your email
-aws sns create-topic --name billing-alerts --region us-east-1
-aws sns subscribe \
-  --region us-east-1 \
-  --topic-arn arn:aws:sns:us-east-1:$(aws sts get-caller-identity --query Account --output text):billing-alerts \
-  --protocol email \
-  --notification-endpoint your-email@example.com
-```
-
-Check your email and **confirm the subscription** — you'll receive an email from AWS with a confirmation link.
-
-```bash
-aws cloudwatch put-metric-alarm \
-  --region us-east-1 \
-  --alarm-name "assetfolio-billing-alarm" \
-  --alarm-description "Alert when AWS charges exceed $1" \
-  --metric-name EstimatedCharges \
-  --namespace AWS/Billing \
-  --statistic Maximum \
-  --period 21600 \
-  --threshold 1 \
-  --comparison-operator GreaterThanThreshold \
-  --evaluation-periods 1 \
-  --dimensions Name=Currency,Value=USD \
-  --alarm-actions arn:aws:sns:us-east-1:$(aws sts get-caller-identity --query Account --output text):billing-alerts
-```
-
-### 3.2 EC2 CPU Alarm
-
-EC2 metrics live in the region where the instance runs (`eu-central-1` here). The alarm and its SNS action **must be in that same region** — use a separate topic from the billing topic in `us-east-1`.
-
-Create this after launching the EC2 instance (Phase 5), replacing the instance ID. Subscribe the same email if you want both billing and ops notifications:
-
-```bash
-aws sns create-topic --name assetfolio-ops-alerts --region eu-central-1
-aws sns subscribe \
-  --region eu-central-1 \
-  --topic-arn arn:aws:sns:eu-central-1:$(aws sts get-caller-identity --query Account --output text):assetfolio-ops-alerts \
-  --protocol email \
-  --notification-endpoint your-email@example.com
-```
-
-```bash
-aws cloudwatch put-metric-alarm \
-  --region eu-central-1 \
-  --alarm-name "assetfolio-ec2-cpu-high" \
-  --alarm-description "EC2 CPU above 80% for 5 minutes" \
-  --metric-name CPUUtilization \
-  --namespace AWS/EC2 \
-  --statistic Average \
-  --period 300 \
-  --threshold 80 \
-  --comparison-operator GreaterThanThreshold \
-  --evaluation-periods 2 \
-  --dimensions Name=InstanceId,Value=i-0xxxxxxxxxxxx \
-  --alarm-actions arn:aws:sns:eu-central-1:$(aws sts get-caller-identity --query Account --output text):assetfolio-ops-alerts
-```
-
-### 3.3 Basic Dashboard
-
-```bash
-aws cloudwatch put-dashboard \
-  --dashboard-name assetfolio \
-  --dashboard-body '{
-    "widgets": [
-      {
-        "type": "metric",
-        "x": 0, "y": 0, "width": 12, "height": 6,
-        "properties": {
-          "metrics": [
-            ["AWS/EC2", "CPUUtilization", "InstanceId", "i-0xxxxxxxxxxxx"]
-          ],
-          "period": 300,
-          "stat": "Average",
-          "region": "eu-central-1",
-          "title": "EC2 CPU Utilization"
-        }
-      },
-      {
-        "type": "metric",
-        "x": 12, "y": 0, "width": 12, "height": 6,
-        "properties": {
-          "metrics": [
-            ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "assetfolio-db"],
-            ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", "assetfolio-db"]
-          ],
-          "period": 300,
-          "stat": "Average",
-          "region": "eu-central-1",
-          "title": "RDS Metrics"
-        }
-      }
-    ]
-  }'
-```
-
-> Replace `i-0xxxxxxxxxxxx` and `assetfolio-db` with your actual resource IDs after creating them in later phases.
-
----
-
-## Phase 4: RDS PostgreSQL
-
-### 4.1 Create DB Subnet Group
+### 3.1 Create DB Subnet Group
 
 RDS needs subnets in at least two AZs:
 
@@ -793,7 +684,7 @@ aws rds create-db-subnet-group \
   --subnet-ids $PRIV_SUB_A $PRIV_SUB_B
 ```
 
-### 4.2 Launch the RDS Instance
+### 3.2 Launch the RDS Instance
 
 ```bash
 aws rds create-db-instance \
@@ -835,7 +726,7 @@ RDS_ENDPOINT=$(aws rds describe-db-instances \
 echo "RDS Endpoint: $RDS_ENDPOINT"
 ```
 
-### 4.3 Connection String
+### 3.3 Connection String
 
 The `DATABASE_URL` for Prisma:
 
@@ -843,7 +734,7 @@ The `DATABASE_URL` for Prisma:
 postgresql://assetfolio_admin:YourStrongPassword123!@<RDS_ENDPOINT>:5432/assetfolio?schema=public
 ```
 
-### 4.4 Running Prisma Migrations Against RDS
+### 3.4 Running Prisma Migrations Against RDS
 
 From EC2 (Phase 5), or temporarily allow your IP in the security group:
 
@@ -853,6 +744,174 @@ DATABASE_URL="postgresql://assetfolio_admin:YourStrongPassword123!@<RDS_ENDPOINT
 ```
 
 Or if using the Docker migrate service, update `DATABASE_URL` in `.env.production` to point to RDS (using its private DNS name if on the same VPC).
+
+---
+
+## Phase 4: GitLab CI/CD
+
+> **Ordering with EC2:** Add `EC2_HOST` (Elastic IP from Phase 5) **after** the instance exists. You can still push the repo, add `.gitlab-ci.yml`, and run **build** jobs on `main` first — images land in the Container Registry **without** a live server. The manual **deploy** job only makes sense once Phase 5 is done and `.env.production` on EC2 includes `ASSETFOLIO_*`.
+
+### 4.1 Push Repository to GitLab
+
+1. Create a new project on https://gitlab.com (blank project, no README).
+2. Push your code:
+
+```bash
+git remote add gitlab https://gitlab.com/your-username/assetfolio.git
+git push gitlab main
+```
+
+### 4.2 GitLab CI Variables
+
+Go to **Settings → CI/CD → Variables** and add:
+
+| Key                          | Value                        | Protected | Masked |
+| ---------------------------- | ---------------------------- | --------- | ------ |
+| `EC2_SSH_KEY`                | Contents of `assetfolio-key.pem` | Yes   | No     |
+| `EC2_HOST`                   | Your Elastic IP              | Yes       | No     |
+| `EC2_USER`                   | `ubuntu`                     | Yes       | No     |
+| `NEXT_PUBLIC_API_URL`        | `https://api.assetfolio.dev` | No        | No     |
+| `NEXT_PUBLIC_APP_URL`        | `https://assetfolio.dev`     | No        | No     |
+| `AWS_COGNITO_REGION`         | `eu-central-1`               | No        | No     |
+| `AWS_COGNITO_USER_POOL_ID`   | Your pool ID                 | Yes       | Yes    |
+| `AWS_COGNITO_CLIENT_ID`      | Your client ID               | Yes       | Yes    |
+| `AWS_COGNITO_DOMAIN`         | Your Cognito domain          | Yes       | No     |
+| `POSTGRES_USER`              | `assetfolio_admin`           | Yes       | No     |
+| `POSTGRES_PASSWORD`          | Your RDS password            | Yes       | Yes    |
+| `POSTGRES_DB`                | `assetfolio`                 | Yes       | No     |
+| `RDS_ENDPOINT`               | RDS endpoint hostname        | Yes       | No     |
+| `FINNHUB_API_KEY`            | Your key                     | Yes       | Yes    |
+| `COINGECKO_API_KEY`          | Your key                     | Yes       | Yes    |
+| `GOLDAPI_KEY`                | Your key                     | Yes       | Yes    |
+
+The Polish guide uses `EC2_SSH_KEY` for the same PEM contents — mirror whatever name your `.gitlab-ci.yml` expects.
+
+On EC2, `ASSETFOLIO_API_IMAGE` and `ASSETFOLIO_CLIENT_IMAGE` in `.env.production` must target the **same** GitLab project registry as `CI_REGISTRY_IMAGE` in the pipeline (e.g. `registry.gitlab.com/your-username/assetfolio/api:latest`).
+
+### 4.3 .gitlab-ci.yml
+
+Create `.gitlab-ci.yml` in the repository root:
+
+```yaml
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  DOCKER_TLS_CERTDIR: "/certs"
+
+# --------------- TEST ---------------
+test:api:
+  stage: test
+  image: node:22-alpine
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.0.0 --activate
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm --filter api run lint
+    - pnpm --filter api run test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+test:client:
+  stage: test
+  image: node:22-alpine
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.0.0 --activate
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm --filter client run lint
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# --------------- BUILD ---------------
+build:api:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -f apps/api/Dockerfile -t $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA -t $CI_REGISTRY_IMAGE/api:latest .
+    - docker push $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA
+    - docker push $CI_REGISTRY_IMAGE/api:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+build:client:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - >
+      docker build -f apps/client/Dockerfile
+      --build-arg NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+      --build-arg NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+      --build-arg AWS_COGNITO_REGION=$AWS_COGNITO_REGION
+      --build-arg AWS_COGNITO_USER_POOL_ID=$AWS_COGNITO_USER_POOL_ID
+      --build-arg AWS_COGNITO_CLIENT_ID=$AWS_COGNITO_CLIENT_ID
+      --build-arg AWS_COGNITO_DOMAIN=$AWS_COGNITO_DOMAIN
+      -t $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHA
+      -t $CI_REGISTRY_IMAGE/client:latest .
+    - docker push $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHA
+    - docker push $CI_REGISTRY_IMAGE/client:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# --------------- DEPLOY ---------------
+deploy:production:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client bash
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - ssh-keyscan -H $EC2_HOST >> ~/.ssh/known_hosts
+  script:
+    # Unquoted EOF so CI variables expand on the runner before ssh receives the script
+    - |
+      ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
+      set -e
+      cd ~/assetfolio
+      git pull origin main
+      docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
+      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+      docker image prune -f
+      EOF
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  environment:
+    name: production
+    url: https://assetfolio.dev
+```
+
+Key points:
+- **Test stage** runs on every merge request and push to `main`.
+- **Build stage** builds Docker images and pushes them to **GitLab Container Registry** (free, unlimited storage).
+- **Deploy stage** is **manual** (`when: manual`) — you click a button in the GitLab UI to deploy. This prevents accidental deploys.
+- GitLab free tier provides **400 CI/CD minutes/month** — more than enough for a project of this size.
+
+### 4.4 How the Pipeline Works
+
+1. **Test** — runs on every merge request and push to `main` (lint + tests).
+2. **Build** — builds Docker images and pushes them to GitLab Container Registry.
+3. **Deploy** — manual job: SSH to EC2, `git pull`, `docker login` to GitLab Registry, **`docker compose pull`** for `api` and `client`, **`up -d`** (no on-server build), `docker image prune`.
+
+In GitLab go to **CI/CD → Pipelines** and press **Play** on the `deploy` job when you are ready to release.
+
+### 4.5 Optional: building images on EC2
+
+You could switch `docker-compose.ec2.yml` back to `build:` blocks — **not recommended** on **t2.micro** due to OOM. Use a larger instance (e.g. **t3.medium**) or swap if you must build on the server.
 
 ---
 
@@ -983,25 +1042,32 @@ AWS_COGNITO_DOMAIN=your-domain.auth.eu-central-1.amazoncognito.com
 FINNHUB_API_KEY=your_key
 COINGECKO_API_KEY=your_key
 GOLDAPI_KEY=your_key
+
+# Full Prisma URL (same values as POSTGRES_* / RDS)
+DATABASE_URL=postgresql://assetfolio_admin:YourStrongPassword123!@assetfolio-db.xxxxxxxxxxxx.eu-central-1.rds.amazonaws.com:5432/assetfolio?schema=public
+
+# Images from GitLab Container Registry (must match your GitLab project path)
+ASSETFOLIO_API_IMAGE=registry.gitlab.com/your-username/assetfolio/api:latest
+ASSETFOLIO_CLIENT_IMAGE=registry.gitlab.com/your-username/assetfolio/client:latest
 ```
 
-### 5.7 Modify docker-compose for EC2
+If you prefer splitting the DB URL, you can keep `RDS_ENDPOINT` and build `DATABASE_URL` in docs elsewhere — `docker-compose.ec2.yml` expects `DATABASE_URL` in the environment file.
 
-On EC2, the database is on RDS (not a local container), but Redis still runs as a Docker service. Create `docker-compose.ec2.yml`:
+### 5.7 Docker Compose on EC2 (registry images)
+
+The repo includes `docker-compose.ec2.yml`: **api** and **client** use `ASSETFOLIO_API_IMAGE` and `ASSETFOLIO_CLIENT_IMAGE` from `.env.production`. **Do not run `docker compose build` on t2.micro** (~1 GB RAM); Docker builds for this stack trigger **OOM** and can kill SSH and system services. Build in **GitLab CI** (Phase 4) and on EC2 run **`pull` + `up`**.
 
 ```yaml
 services:
   api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    image: ${ASSETFOLIO_API_IMAGE}
     container_name: assetfolio-api
     ports:
       - "4000:4000"
     environment:
       NODE_ENV: production
       API_PORT: 4000
-      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${RDS_ENDPOINT}:5432/${POSTGRES_DB}?schema=public"
+      DATABASE_URL: ${DATABASE_URL}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -1019,16 +1085,7 @@ services:
       - app-network
 
   client:
-    build:
-      context: .
-      dockerfile: apps/client/Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
-        AWS_COGNITO_REGION: ${AWS_COGNITO_REGION}
-        AWS_COGNITO_USER_POOL_ID: ${AWS_COGNITO_USER_POOL_ID}
-        AWS_COGNITO_CLIENT_ID: ${AWS_COGNITO_CLIENT_ID}
-        AWS_COGNITO_DOMAIN: ${AWS_COGNITO_DOMAIN}
+    image: ${ASSETFOLIO_CLIENT_IMAGE}
     container_name: assetfolio-client
     ports:
       - "3000:3000"
@@ -1059,32 +1116,36 @@ networks:
     driver: bridge
 ```
 
-Add `RDS_ENDPOINT` to `.env.production`:
+### 5.8 Deploy on EC2 (pull + up, no on-server build)
+
+**Order:** Push the repo to GitLab and run a pipeline on `main` so **build** jobs push images to the Container Registry. Without that, `docker pull` will fail.
+
+On EC2, log in to GitLab Registry (use a [Personal Access Token](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html) with `read_registry`, or a [Deploy Token](https://docs.gitlab.com/ee/user/project/deploy_tokens/) with `read_registry` — not your web UI password):
 
 ```bash
-RDS_ENDPOINT=assetfolio-db.xxxxxxxxxxxx.eu-central-1.rds.amazonaws.com
+docker login registry.gitlab.com
 ```
 
-Deploy:
+Then:
 
 ```bash
-docker compose -f docker-compose.ec2.yml --env-file .env.production up --build -d
+cd ~/assetfolio
+docker compose -f docker-compose.ec2.yml --env-file .env.production pull
+docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
 
-# Check that containers are healthy
 docker compose -f docker-compose.ec2.yml ps
 docker compose -f docker-compose.ec2.yml logs -f
 ```
 
-### 5.8 Run Migrations Against RDS
+### 5.9 Run Migrations Against RDS
 
 ```bash
-# One-time migration from EC2
-docker run --rm --network assetfolio_app-network \
-  -e DATABASE_URL="postgresql://assetfolio_admin:YourStrongPassword123!@<RDS_ENDPOINT>:5432/assetfolio?schema=public" \
-  assetfolio-api sh -c "npx prisma migrate deploy"
+cd ~/assetfolio
+docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
+  api sh -c "npx prisma migrate deploy"
 ```
 
-Or add a migrate service to `docker-compose.ec2.yml` similar to `docker-compose.prod.yml`.
+Uses the same **api** image from the registry as production (images must be pulled first).
 
 ---
 
@@ -1239,197 +1300,127 @@ In the AWS Console → Cognito → User Pool → App client settings, update:
 
 ### 6.9 Rebuild Docker Images with Domain URLs
 
+`NEXT_PUBLIC_*` values are baked in at **client image build time** in GitLab CI. After updating `.env.production` on EC2 and CI variables, run a new pipeline on `main`, then on the server:
+
 ```bash
 cd ~/assetfolio
-
-# Update .env.production with domain URLs, then rebuild
-docker compose -f docker-compose.ec2.yml --env-file .env.production up --build -d
+docker login registry.gitlab.com   # if needed
+docker compose -f docker-compose.ec2.yml --env-file .env.production pull client api
+docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
 ```
+
+Or trigger the manual **deploy** job from Phase 4.
 
 ---
 
-## Phase 7: GitLab CI/CD
+## Phase 7: CloudWatch (Monitoring)
 
-### 7.1 Push Repository to GitLab
+You can create the **billing** alarm anytime (even right after Phase 2). **EC2/RDS alarms** and the dashboard are most useful **after** Phases 3–5, when those resources exist. This phase wraps up monitoring for a running stack.
 
-1. Create a new project on https://gitlab.com (blank project, no README).
-2. Push your code:
+### 7.1 Billing Alarm
+
+CloudWatch **billing** metrics (`AWS/Billing` / `EstimatedCharges`) are stored only in **`us-east-1` (N. Virginia)** and reflect worldwide charges — not in your workload region. Set the CLI region (or `--region`) to `us-east-1` for this section. See [AWS: Create a billing alarm](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/monitor_estimated_charges_with_cloudwatch.html).
+
+First create the SNS topic for billing alerts **in `us-east-1`** (same region as the alarm):
 
 ```bash
-git remote add gitlab https://gitlab.com/your-username/assetfolio.git
-git push gitlab main
+# Create the SNS topic and subscribe your email
+aws sns create-topic --name billing-alerts --region us-east-1
+aws sns subscribe \
+  --region us-east-1 \
+  --topic-arn arn:aws:sns:us-east-1:$(aws sts get-caller-identity --query Account --output text):billing-alerts \
+  --protocol email \
+  --notification-endpoint your-email@example.com
 ```
 
-### 7.2 GitLab CI Variables
+Check your email and **confirm the subscription** — you'll receive an email from AWS with a confirmation link.
 
-Go to **Settings → CI/CD → Variables** and add:
-
-| Key                          | Value                        | Protected | Masked |
-| ---------------------------- | ---------------------------- | --------- | ------ |
-| `SSH_PRIVATE_KEY`            | Contents of `assetfolio-key.pem` | Yes   | Yes    |
-| `EC2_HOST`                   | Your Elastic IP              | Yes       | No     |
-| `EC2_USER`                   | `ubuntu`                     | Yes       | No     |
-| `NEXT_PUBLIC_API_URL`        | `https://api.assetfolio.dev` | No        | No     |
-| `NEXT_PUBLIC_APP_URL`        | `https://assetfolio.dev`     | No        | No     |
-| `AWS_COGNITO_REGION`         | `eu-central-1`               | No        | No     |
-| `AWS_COGNITO_USER_POOL_ID`   | Your pool ID                 | Yes       | Yes    |
-| `AWS_COGNITO_CLIENT_ID`      | Your client ID               | Yes       | Yes    |
-| `AWS_COGNITO_DOMAIN`         | Your Cognito domain          | Yes       | No     |
-| `POSTGRES_USER`              | `assetfolio_admin`           | Yes       | No     |
-| `POSTGRES_PASSWORD`          | Your RDS password            | Yes       | Yes    |
-| `POSTGRES_DB`                | `assetfolio`                 | Yes       | No     |
-| `RDS_ENDPOINT`               | RDS endpoint hostname        | Yes       | No     |
-| `FINNHUB_API_KEY`            | Your key                     | Yes       | Yes    |
-| `COINGECKO_API_KEY`          | Your key                     | Yes       | Yes    |
-| `GOLDAPI_KEY`                | Your key                     | Yes       | Yes    |
-
-The Polish guide uses `EC2_SSH_KEY` for the same PEM contents — mirror whatever name your `.gitlab-ci.yml` expects.
-
-### 7.3 .gitlab-ci.yml
-
-Create `.gitlab-ci.yml` in the repository root:
-
-```yaml
-stages:
-  - test
-  - build
-  - deploy
-
-variables:
-  DOCKER_TLS_CERTDIR: "/certs"
-
-# --------------- TEST ---------------
-test:api:
-  stage: test
-  image: node:22-alpine
-  before_script:
-    - corepack enable && corepack prepare pnpm@9.0.0 --activate
-    - pnpm install --frozen-lockfile
-  script:
-    - pnpm --filter api run lint
-    - pnpm --filter api run test
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-
-test:client:
-  stage: test
-  image: node:22-alpine
-  before_script:
-    - corepack enable && corepack prepare pnpm@9.0.0 --activate
-    - pnpm install --frozen-lockfile
-  script:
-    - pnpm --filter client run lint
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-
-# --------------- BUILD ---------------
-build:api:
-  stage: build
-  image: docker:27
-  services:
-    - docker:27-dind
-  before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-  script:
-    - docker build -f apps/api/Dockerfile -t $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA -t $CI_REGISTRY_IMAGE/api:latest .
-    - docker push $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA
-    - docker push $CI_REGISTRY_IMAGE/api:latest
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-build:client:
-  stage: build
-  image: docker:27
-  services:
-    - docker:27-dind
-  before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-  script:
-    - >
-      docker build -f apps/client/Dockerfile
-      --build-arg NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-      --build-arg NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
-      --build-arg AWS_COGNITO_REGION=$AWS_COGNITO_REGION
-      --build-arg AWS_COGNITO_USER_POOL_ID=$AWS_COGNITO_USER_POOL_ID
-      --build-arg AWS_COGNITO_CLIENT_ID=$AWS_COGNITO_CLIENT_ID
-      --build-arg AWS_COGNITO_DOMAIN=$AWS_COGNITO_DOMAIN
-      -t $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHA
-      -t $CI_REGISTRY_IMAGE/client:latest .
-    - docker push $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHA
-    - docker push $CI_REGISTRY_IMAGE/client:latest
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-# --------------- DEPLOY ---------------
-deploy:production:
-  stage: deploy
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache openssh-client
-    - eval $(ssh-agent -s)
-    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
-    - mkdir -p ~/.ssh
-    - echo -e "Host *\n\tStrictHostKeyChecking no\n" > ~/.ssh/config
-  script:
-    - |
-      ssh $EC2_USER@$EC2_HOST << 'ENDSSH'
-        cd ~/assetfolio
-        git pull origin main
-
-        # Login to GitLab Container Registry
-        docker login -u gitlab-ci-token -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-
-        # Pull latest images
-        docker pull $CI_REGISTRY_IMAGE/api:latest
-        docker pull $CI_REGISTRY_IMAGE/client:latest
-
-        # Tag them for docker compose
-        docker tag $CI_REGISTRY_IMAGE/api:latest assetfolio-api:latest
-        docker tag $CI_REGISTRY_IMAGE/client:latest assetfolio-client:latest
-
-        # Restart services
-        docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
-
-        # Cleanup old images
-        docker image prune -f
-      ENDSSH
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-  environment:
-    name: production
-    url: https://assetfolio.dev
+```bash
+aws cloudwatch put-metric-alarm \
+  --region us-east-1 \
+  --alarm-name "assetfolio-billing-alarm" \
+  --alarm-description "Alert when AWS charges exceed $1" \
+  --metric-name EstimatedCharges \
+  --namespace AWS/Billing \
+  --statistic Maximum \
+  --period 21600 \
+  --threshold 1 \
+  --comparison-operator GreaterThanThreshold \
+  --evaluation-periods 1 \
+  --dimensions Name=Currency,Value=USD \
+  --alarm-actions arn:aws:sns:us-east-1:$(aws sts get-caller-identity --query Account --output text):billing-alerts
 ```
 
-Key points:
-- **Test stage** runs on every merge request and push to `main`.
-- **Build stage** builds Docker images and pushes them to **GitLab Container Registry** (free, unlimited storage).
-- **Deploy stage** is **manual** (`when: manual`) — you click a button in the GitLab UI to deploy. This prevents accidental deploys.
-- GitLab free tier provides **400 CI/CD minutes/month** — more than enough for a project of this size.
+### 7.2 EC2 CPU Alarm
 
-### 7.4 How the Pipeline Works
+EC2 metrics live in the region where the instance runs (`eu-central-1` here). The alarm and its SNS action **must be in that same region** — use a separate topic from the billing topic in `us-east-1`.
 
-1. **Test** — runs on every merge request and push to `main` (lint + tests).
-2. **Build** — builds Docker images and pushes them to GitLab Container Registry.
-3. **Deploy** — manual job: SSH to EC2, `docker pull` the new tags, `docker compose up -d`, prune old layers.
+Create this after launching the EC2 instance (Phase 5), replacing the instance ID. Subscribe the same email if you want both billing and ops notifications:
 
-In GitLab go to **CI/CD → Pipelines** and press **Play** on the `deploy` job when you are ready to release.
-
-### 7.5 Using Pre-built Images in docker-compose
-
-To use pre-built images instead of building on EC2, override the `build` directives with `image` in a `docker-compose.override.yml` or change `docker-compose.ec2.yml` to reference the registry images directly:
-
-```yaml
-services:
-  api:
-    image: registry.gitlab.com/your-username/assetfolio/api:latest
-    # remove the build: section
-  client:
-    image: registry.gitlab.com/your-username/assetfolio/client:latest
-    # remove the build: section
+```bash
+aws sns create-topic --name assetfolio-ops-alerts --region eu-central-1
+aws sns subscribe \
+  --region eu-central-1 \
+  --topic-arn arn:aws:sns:eu-central-1:$(aws sts get-caller-identity --query Account --output text):assetfolio-ops-alerts \
+  --protocol email \
+  --notification-endpoint your-email@example.com
 ```
+
+```bash
+aws cloudwatch put-metric-alarm \
+  --region eu-central-1 \
+  --alarm-name "assetfolio-ec2-cpu-high" \
+  --alarm-description "EC2 CPU above 80% for 5 minutes" \
+  --metric-name CPUUtilization \
+  --namespace AWS/EC2 \
+  --statistic Average \
+  --period 300 \
+  --threshold 80 \
+  --comparison-operator GreaterThanThreshold \
+  --evaluation-periods 2 \
+  --dimensions Name=InstanceId,Value=i-0xxxxxxxxxxxx \
+  --alarm-actions arn:aws:sns:eu-central-1:$(aws sts get-caller-identity --query Account --output text):assetfolio-ops-alerts
+```
+
+### 7.3 Basic Dashboard
+
+```bash
+aws cloudwatch put-dashboard \
+  --dashboard-name assetfolio \
+  --dashboard-body '{
+    "widgets": [
+      {
+        "type": "metric",
+        "x": 0, "y": 0, "width": 12, "height": 6,
+        "properties": {
+          "metrics": [
+            ["AWS/EC2", "CPUUtilization", "InstanceId", "i-0xxxxxxxxxxxx"]
+          ],
+          "period": 300,
+          "stat": "Average",
+          "region": "eu-central-1",
+          "title": "EC2 CPU Utilization"
+        }
+      },
+      {
+        "type": "metric",
+        "x": 12, "y": 0, "width": 12, "height": 6,
+        "properties": {
+          "metrics": [
+            ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "assetfolio-db"],
+            ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", "assetfolio-db"]
+          ],
+          "period": 300,
+          "stat": "Average",
+          "region": "eu-central-1",
+          "title": "RDS Metrics"
+        }
+      }
+    ]
+  }'
+```
+
+> Replace `i-0xxxxxxxxxxxx` and `assetfolio-db` with your actual resource IDs after creating them in later phases.
 
 ---
 
@@ -3068,11 +3059,7 @@ kubectl top pods -n assetfolio
 
 ### Next.js: `NEXT_PUBLIC_*` Not Updating
 
-`NEXT_PUBLIC_*` variables are baked into the client bundle at **image build time**. Changing `.env` on the server alone does nothing — rebuild the client image:
-
-```bash
-docker compose -f docker-compose.ec2.yml --env-file .env.production up --build -d
-```
+`NEXT_PUBLIC_*` variables are baked into the client bundle at **image build time**. Changing `.env` on the server alone does nothing — rebuild the **client** image in **GitLab CI**, then on EC2 run `docker compose pull` and `up -d` (or the manual **deploy** job).
 
 ---
 
@@ -3090,9 +3077,9 @@ docker compose -f docker-compose.ec2.yml --env-file .env.production up --build -
 
 ### Container Running Out of Memory
 
-**Problem**: `docker compose` containers get OOM-killed on t2.micro (1 GB RAM).
+**Problem**: `docker compose` containers get OOM-killed on t2.micro (1 GB RAM). **`docker compose build`** on EC2 is a common trigger (e.g. `docker-buildx`); prefer **GitLab CI builds + `docker compose pull`** on the server (see Phase 5.7–5.8 and Phase 4).
 
-**Solutions**:
+**Additional mitigations** if you still hit memory pressure at runtime:
 - Add memory limits to `docker-compose.ec2.yml`:
   ```yaml
   services:

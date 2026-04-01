@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PriceProvider, SymbolInfo, QuoteResult } from '../interfaces/price-provider.interface';
+import type {
+  PriceProvider,
+  SymbolInfo,
+  QuoteResult,
+} from '../interfaces/price-provider.interface';
 import { PricingCacheService } from '../cache/pricing-cache.service';
 import { RateLimiter } from '../utils/rate-limiter';
 
@@ -28,7 +32,9 @@ export class FinnhubProvider implements PriceProvider {
   ) {
     this.apiKey = config.get<string>('FINNHUB_API_KEY') ?? '';
     if (!this.apiKey) {
-      this.logger.warn('FINNHUB_API_KEY is not set – stock pricing will not work');
+      this.logger.warn(
+        'FINNHUB_API_KEY is not set – stock pricing will not work',
+      );
     }
   }
 
@@ -74,7 +80,12 @@ export class FinnhubProvider implements PriceProvider {
         `${BASE_URL}/quote?symbol=${symbol}&token=${this.apiKey}`,
       );
       if (!res.ok) throw new Error(`Finnhub quote error: ${res.status}`);
-      const data = (await res.json()) as { c: number; h: number; l: number; o: number };
+      const data = (await res.json()) as {
+        c: number;
+        h: number;
+        l: number;
+        o: number;
+      };
       if (!data.c || data.c === 0) return null;
       return { symbol, price: data.c, currency: 'USD' };
     });
