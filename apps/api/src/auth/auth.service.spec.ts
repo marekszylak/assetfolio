@@ -2,9 +2,25 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 
+type SyncUserUpsertArgs = {
+  where: { cognitoSub: string };
+  create: { cognitoSub: string; email: string };
+  update: { email: string; updatedAt: Date };
+};
+
+const mockUpsert = jest.fn() as jest.MockedFunction<
+  (args: SyncUserUpsertArgs) => Promise<{
+    id: string;
+    email: string;
+    cognitoSub: string;
+    createdAt: Date;
+    updatedAt: Date;
+  }>
+>;
+
 const mockPrisma = {
   user: {
-    upsert: jest.fn(),
+    upsert: mockUpsert,
     findUnique: jest.fn(),
   },
 };
@@ -37,7 +53,7 @@ describe('AuthService', () => {
         createdAt: new Date(),
         updatedAt: new Date(),
       };
-      mockPrisma.user.upsert.mockResolvedValue(user);
+      mockUpsert.mockResolvedValue(user);
 
       const result = await service.syncUser(
         'cognito-sub-123',
@@ -45,11 +61,16 @@ describe('AuthService', () => {
       );
 
       expect(result).toEqual(user);
-      expect(mockPrisma.user.upsert).toHaveBeenCalledWith({
-        where: { cognitoSub: 'cognito-sub-123' },
-        create: { cognitoSub: 'cognito-sub-123', email: 'test@example.com' },
-        update: { email: 'test@example.com', updatedAt: expect.any(Date) },
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+      const arg = mockUpsert.mock.calls[0]?.[0];
+      expect(arg).toBeDefined();
+      expect(arg?.where).toEqual({ cognitoSub: 'cognito-sub-123' });
+      expect(arg?.create).toEqual({
+        cognitoSub: 'cognito-sub-123',
+        email: 'test@example.com',
       });
+      expect(arg?.update.email).toBe('test@example.com');
+      expect(arg?.update.updatedAt).toBeInstanceOf(Date);
     });
   });
 });

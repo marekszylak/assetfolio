@@ -37,11 +37,13 @@ export class GoldApiProvider implements PriceProvider {
     }
   }
 
-  async getSymbols(search?: string): Promise<SymbolInfo[]> {
-    if (!search) return METALS;
+  getSymbols(search?: string): Promise<SymbolInfo[]> {
+    if (!search) return Promise.resolve(METALS);
     const q = search.toUpperCase();
-    return METALS.filter(
-      (m) => m.symbol.includes(q) || m.name.toUpperCase().includes(q),
+    return Promise.resolve(
+      METALS.filter(
+        (m) => m.symbol.includes(q) || m.name.toUpperCase().includes(q),
+      ),
     );
   }
 

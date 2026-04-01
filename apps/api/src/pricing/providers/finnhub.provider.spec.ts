@@ -9,8 +9,8 @@ const mockCache = {
   set: jest.fn(),
 };
 
-const mockFetch = jest.fn();
-(global as any).fetch = mockFetch;
+const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
+(globalThis as unknown as { fetch: typeof fetch }).fetch = mockFetch;
 
 describe('FinnhubProvider', () => {
   let provider: FinnhubProvider;
@@ -135,36 +135,36 @@ describe('FinnhubProvider', () => {
 
   describe('API fetcher (via getOrFetch callback)', () => {
     it('should fetch and parse Finnhub quote response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
-        fetcher(),
+      mockCache.getOrFetch.mockImplementation(
+        (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
       );
       mockFetch.mockResolvedValue({
         ok: true,
-        json: async () => ({ c: 155.5, h: 157, l: 154, o: 156 }),
-      });
+        json: () => Promise.resolve({ c: 155.5, h: 157, l: 154, o: 156 }),
+      } as Response);
 
       const result = await provider.getQuote('AAPL');
       expect(result).toEqual({ symbol: 'AAPL', price: 155.5, currency: 'USD' });
     });
 
     it('should return null for zero-price response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
-        fetcher(),
+      mockCache.getOrFetch.mockImplementation(
+        (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
       );
       mockFetch.mockResolvedValue({
         ok: true,
-        json: async () => ({ c: 0, h: 0, l: 0, o: 0 }),
-      });
+        json: () => Promise.resolve({ c: 0, h: 0, l: 0, o: 0 }),
+      } as Response);
 
       const result = await provider.getQuote('DELISTED');
       expect(result).toBeNull();
     });
 
     it('should throw on non-ok API response', async () => {
-      mockCache.getOrFetch.mockImplementation(async (_key, fetcher) =>
-        fetcher(),
+      mockCache.getOrFetch.mockImplementation(
+        (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
       );
-      mockFetch.mockResolvedValue({ ok: false, status: 429 });
+      mockFetch.mockResolvedValue({ ok: false, status: 429 } as Response);
 
       await expect(provider.getQuote('AAPL')).rejects.toThrow(
         'Finnhub quote error: 429',
