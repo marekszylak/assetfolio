@@ -1,0 +1,58 @@
+# Production on EC2: images are built in GitLab CI and pulled from the Container Registry.
+# Set ASSETFOLIO_API_IMAGE / ASSETFOLIO_CLIENT_IMAGE in .env.production (see WDROZENIE / DEPLOYMENT).
+services:
+  api:
+    image: ${ASSETFOLIO_API_IMAGE}
+    container_name: assetfolio-api
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      API_PORT: 4000
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      AWS_COGNITO_REGION: ${AWS_COGNITO_REGION}
+      AWS_COGNITO_USER_POOL_ID: ${AWS_COGNITO_USER_POOL_ID}
+      AWS_COGNITO_CLIENT_ID: ${AWS_COGNITO_CLIENT_ID}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY}
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY}
+      GOLDAPI_KEY: ${GOLDAPI_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  client:
+    image: ${ASSETFOLIO_CLIENT_IMAGE}
+    container_name: assetfolio-client
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: assetfolio-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - app-network
+
+volumes:
+  redis_data:
+
+networks:
+  app-network:
+    driver: bridge

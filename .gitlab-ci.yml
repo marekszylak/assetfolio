@@ -1,0 +1,113 @@
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  DOCKER_TLS_CERTDIR: ""
+  API_IMAGE: $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHORT_SHA
+  CLIENT_IMAGE: $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHORT_SHA
+  API_IMAGE_LATEST: $CI_REGISTRY_IMAGE/api:latest
+  CLIENT_IMAGE_LATEST: $CI_REGISTRY_IMAGE/client:latest
+
+# ─── STAGE: TEST ────────────────────────────────────────
+test:lint:
+  stage: test
+  image: node:22-alpine
+  cache:
+    key: pnpm-$CI_COMMIT_REF_SLUG
+    paths:
+      - .pnpm-store
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.0.0 --activate
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm lint
+  only:
+    - main
+    - merge_requests
+
+test:api:
+  stage: test
+  image: node:22-alpine
+  cache:
+    key: pnpm-$CI_COMMIT_REF_SLUG
+    paths:
+      - .pnpm-store
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.0.0 --activate
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+    - cd apps/api && npx prisma generate
+  script:
+    - pnpm --filter api test
+  only:
+    - main
+    - merge_requests
+
+# ─── STAGE: BUILD ───────────────────────────────────────
+build:api:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -f apps/api/Dockerfile -t $API_IMAGE -t $API_IMAGE_LATEST .
+    - docker push $API_IMAGE
+    - docker push $API_IMAGE_LATEST
+  only:
+    - main
+
+build:client:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - |
+      docker build -f apps/client/Dockerfile \
+        --build-arg NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+        --build-arg NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+        --build-arg AWS_COGNITO_REGION=$AWS_COGNITO_REGION \
+        --build-arg AWS_COGNITO_USER_POOL_ID=$AWS_COGNITO_USER_POOL_ID \
+        --build-arg AWS_COGNITO_CLIENT_ID=$AWS_COGNITO_CLIENT_ID \
+        --build-arg AWS_COGNITO_DOMAIN=$AWS_COGNITO_DOMAIN \
+        -t $CLIENT_IMAGE -t $CLIENT_IMAGE_LATEST .
+    - docker push $CLIENT_IMAGE
+    - docker push $CLIENT_IMAGE_LATEST
+  only:
+    - main
+
+# ─── STAGE: DEPLOY ──────────────────────────────────────
+deploy:production:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client bash
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - ssh-keyscan -H $EC2_HOST >> ~/.ssh/known_hosts
+  script:
+    # Heredoc bez cudzysłowu przy EOF — zmienne CI muszą rozwinąć się na runnerze, nie na EC2
+    - |
+      ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
+      set -e
+      cd /home/ubuntu/assetfolio
+      git pull origin main
+      docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
+      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+      docker image prune -f
+      EOF
+  only:
+    - main
+  when: manual
+  environment:
+    name: production
+    url: https://assetfolio.site
