@@ -4,6 +4,27 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma';
 
+/** Drop sslmode etc. from URL so node-pg + ssl.rejectUnauthorized=false is not overridden (verify-full + RDS CA). */
+function connectionStringWithoutSslQueryParams(urlString: string): string {
+  try {
+    const u = new URL(urlString);
+    for (const key of [
+      'sslmode',
+      'ssl',
+      'sslcert',
+      'sslkey',
+      'sslrootcert',
+      'sslaccept',
+      'uselibpqcompat',
+    ]) {
+      u.searchParams.delete(key);
+    }
+    return u.toString();
+  } catch {
+    return urlString;
+  }
+}
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
@@ -14,12 +35,16 @@ export class PrismaService
     if (!connectionString) {
       throw new Error('DATABASE_URL is not set');
     }
-    // RDS TLS: Node does not trust the AWS chain without their CA bundle; pg treats sslmode=require like verify-full.
     const isAwsRds = /\.rds\.amazonaws\.com\b/i.test(connectionString);
-    const pool = new Pool({
-      connectionString,
-      ...(isAwsRds ? { ssl: { rejectUnauthorized: false } } : {}),
-    });
+    const pool = new Pool(
+      isAwsRds
+        ? {
+            connectionString:
+              connectionStringWithoutSslQueryParams(connectionString),
+            ssl: { rejectUnauthorized: false },
+          }
+        : { connectionString },
+    );
     const adapter = new PrismaPg(pool);
     super({ adapter });
   }
