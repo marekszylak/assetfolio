@@ -1,9 +1,12 @@
 FROM node:22-alpine AS base
+# Test-only binaries (Cypress) are never needed inside images
+ENV CYPRESS_INSTALL_BINARY=0
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 
 FROM base AS builder
 WORKDIR /app
 
+# Manifests first – the dependency layer is cached until a lockfile / package.json changes
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/client/package.json ./apps/client/
@@ -25,14 +28,21 @@ RUN PRISMA_UTILS="$(ls -d /app/node_modules/.pnpm/@prisma+client-runtime-utils@*
 
 FROM node:22-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    API_PORT=4000
 
-COPY --from=builder /prod/api/node_modules ./node_modules
-COPY --from=builder /app/apps/api/dist ./dist
-COPY --from=builder /app/apps/api/prisma ./prisma
+# Run as an unprivileged user (the official image ships a `node` user, uid 1000)
+COPY --from=builder --chown=node:node /prod/api/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/apps/api/dist ./dist
+COPY --from=builder --chown=node:node /app/apps/api/prisma ./prisma
 # Prisma 7: migrate deploy reads datasource.url from prisma.config.ts (not in schema.prisma)
-COPY --from=builder /app/apps/api/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /prod/api/package.json ./
+COPY --from=builder --chown=node:node /app/apps/api/prisma.config.ts ./prisma.config.ts
+COPY --from=builder --chown=node:node /prod/api/package.json ./
+USER node
 
 EXPOSE 4000
+# Liveness only – the readiness endpoint (/health/ready) is for the load balancer / orchestrator
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.API_PORT||4000)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["node", "dist/src/main.js"]

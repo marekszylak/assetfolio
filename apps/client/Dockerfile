@@ -1,4 +1,6 @@
 FROM node:22-alpine AS base
+# Test-only binaries (Cypress) are never needed inside images
+ENV CYPRESS_INSTALL_BINARY=0
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 
 FROM base AS builder
@@ -44,5 +46,8 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "apps/client/server.js"]
