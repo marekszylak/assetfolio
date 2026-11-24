@@ -29,7 +29,11 @@ RUN PRISMA_UTILS="$(ls -d /app/node_modules/.pnpm/@prisma+client-runtime-utils@*
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
-    API_PORT=4000
+    API_PORT=4000 \
+    DB_SSL_CA_PATH=/etc/ssl/certs/rds-global-bundle.pem
+
+# Amazon RDS CA bundle – lets the API verify the database TLS certificate (no MITM)
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 
 # Run as an unprivileged user (the official image ships a `node` user, uid 1000)
 COPY --from=builder --chown=node:node /prod/api/node_modules ./node_modules
