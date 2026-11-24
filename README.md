@@ -2,13 +2,16 @@
 
 Portfolio and asset management application. Users sign in (email or Google via AWS Cognito), create portfolios, add assets (stocks, crypto, cash, precious metals), see live prices and explore their allocation in accessible D3 charts – in English or Polish, light or dark theme.
 
+**Runs locally in three commands without any AWS account** (local demo sign-in, seeded data) – see [Quick start](#quick-start).
+
 ## Highlights
 
-- **Full-stack TypeScript monorepo** (Turborepo + pnpm): Next.js 16 / React 19 client and NestJS 11 API sharing tooling.
-- **Accessibility built in (WCAG 2.2 AA)** – keyboard-operable D3 charts, labelled controls, skip link, `<html lang>` sync, reduced-motion support; enforced by axe in unit, Storybook and Cypress tests.
-- **Testing pyramid** – Jest + Testing Library + jest-axe (client), Jest + Supertest (API), Cypress E2E with a stateful API stub and a fake Cognito session, Storybook interaction tests.
+- **Full-stack TypeScript monorepo** (Turborepo + pnpm): Next.js 16 / React 19 client and NestJS 11 API.
+- **Accessibility built in (WCAG 2.2 AA)** – keyboard-operable D3 charts, labelled controls, skip link, `<html lang>` sync, reduced-motion support; enforced by axe at three levels: unit tests, every Storybook story, and Cypress page scans.
+- **Testing pyramid** – 47 client unit tests (incl. jest-axe), 82 API unit + 15 HTTP e2e tests, 15 Storybook stories tested in a real browser, 29 hermetic Cypress E2E tests (stateful API stub, fake Cognito session).
+- **Security gates in CI** – Gitleaks, Semgrep, Trivy (lockfile + images), Checkov; findings were fixed, not suppressed (XSS in chart tooltips, unverified TLS to RDS, critical/high CVEs).
 - **Resilient pricing layer** – Redis stale-while-revalidate cache, sliding-window rate limiter, graceful degradation when Redis is down.
-- **Production delivery** – multi-stage non-root Docker images with healthchecks, GitLab CI/CD, Storybook on GitLab Pages, AWS infrastructure in Terraform validated by Checkov.
+- **Production delivery** – multi-stage non-root Docker images with healthchecks, GitLab CI/CD with a scan stage before deploy, Storybook on GitLab Pages, AWS infrastructure in Terraform.
 
 ## Architecture
 
@@ -29,9 +32,9 @@ flowchart LR
 
 | Area | Technologies |
 | --- | --- |
-| Monorepo | Turborepo, pnpm workspaces, shared ESLint / TS configs |
-| Client | Next.js 16 (App Router), React 19, MUI 7, Redux Toolkit Query, D3.js, AWS Amplify |
-| API | NestJS 11, Prisma 7, PostgreSQL 16, Passport JWT (Cognito), class-validator, Swagger, Helmet |
+| Monorepo | Turborepo, pnpm workspaces |
+| Client | Next.js 16.4 (App Router), React 19, MUI 7, Redux Toolkit Query, D3.js, AWS Amplify |
+| API | NestJS 11.2, Prisma 7.10, PostgreSQL 16, Passport JWT (Cognito), class-validator, Swagger, Helmet |
 | Cache / pricing | Redis 7 (ioredis), stale-while-revalidate, rate limiting |
 | Testing | Jest, Testing Library, jest-axe, Supertest, Cypress + cypress-axe, Vitest + Playwright (Storybook) |
 | Tooling | Storybook 10 (a11y addon), ESLint, Prettier |
@@ -46,39 +49,40 @@ assetfolio/
 │   └── client/              # Next.js frontend
 │       ├── .storybook/      # Storybook config (theme + i18n toolbar)
 │       └── cypress/         # E2E specs, API stub, fake Cognito session
-├── packages/
-│   ├── eslint-config/       # Shared ESLint configs
-│   └── typescript-config/   # Shared tsconfigs
+├── packages/                # ESLint / tsconfig presets for future shared packages
 ├── infra/terraform/         # AWS: VPC, EC2, RDS, Cognito, CloudWatch
-├── docs/                    # Deployment guides
+├── docs/                    # Developer guide + deployment guide (EN / PL)
 └── docker-compose*.yml      # Local services / production stacks
 ```
 
-## Quick Start
+## Quick start
 
-Prerequisites: Node.js ≥ 18 (22 recommended), pnpm 9, Docker.
+Prerequisites: Node.js 22, pnpm 9 (`corepack enable`), Docker Desktop. **No AWS account needed.**
 
 ```bash
 pnpm install
-cp .env.example .env            # fill in Cognito + pricing API keys
-docker compose up -d            # PostgreSQL, Redis, pgAdmin, DynamoDB Local
-pnpm --filter api exec prisma migrate deploy
-pnpm --filter api exec prisma generate
-pnpm dev
+cp .env.example .env              # AUTH_MODE=local is preset; optionally add pricing API keys
+docker compose up -d              # only PostgreSQL + Redis
+pnpm --filter api db:setup        # migrations + Prisma client + demo portfolios
+pnpm dev                          # API :4000 + client :3000
 ```
 
-- Client: http://localhost:3000
-- API: http://localhost:4000 · Swagger: http://localhost:4000/api/docs
-- Health: `GET /health/live` (liveness), `GET /health/ready` (readiness – 503 when the DB is down)
+Open http://localhost:3000 and click **Continue as demo user**.
+
+- `AUTH_MODE=local` replaces Cognito with one demo account (`demo@assetfolio.local`). The API refuses this mode when `NODE_ENV=production`. Set `AUTH_MODE=cognito` plus the `AWS_COGNITO_*` variables to use real Cognito (email + Google).
+- Live prices need the free API keys below; without them assets are shown with a price of 0 – everything else works.
+- Optional tools: `docker compose --profile tools up -d` adds pgAdmin (:5050) and DynamoDB Local (:8000 / admin :8001).
+- API docs: http://localhost:4000/api/docs · health: `/health/live`, `/health/ready`.
 
 <details>
 <summary>Environment variables</summary>
 
+- `AUTH_MODE` – `local` (development) or `cognito` (default)
 - `POSTGRES_*`, `PGADMIN_*` – PostgreSQL and pgAdmin
 - `DATABASE_URL` – Prisma connection string
 - `API_PORT`, `CORS_ORIGIN` – API settings
 - `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL` – client URLs
-- `AWS_COGNITO_*` – Cognito User Pool (see `terraform output`)
+- `AWS_COGNITO_*` – Cognito User Pool, only for `AUTH_MODE=cognito` (see `terraform output`)
 - `REDIS_HOST`, `REDIS_PORT` – Redis connection (default `localhost:6379`)
 - `FINNHUB_API_KEY` – free key from [finnhub.io](https://finnhub.io) (stocks)
 - `COINGECKO_API_KEY` – free demo key from [coingecko.com](https://www.coingecko.com/en/api) (crypto)
@@ -90,13 +94,25 @@ pnpm dev
 
 | Command | Description |
 | --- | --- |
-| `pnpm dev` | Run API + client in dev mode |
+| `pnpm dev` | Run API (watch) + client in dev mode |
 | `pnpm build` / `pnpm lint` | Build / lint all packages |
+| `pnpm --filter api db:setup` / `db:seed` | Migrate + generate + seed / seed only (idempotent) |
 | `pnpm --filter client test` | Client unit + accessibility tests (Jest, jest-axe) |
+| `pnpm --filter client test:storybook` | Every story in Chromium with an axe WCAG gate |
 | `pnpm --filter client test:e2e` | Production build + Cypress E2E suite (headless) |
 | `pnpm --filter client cy:open` | Cypress interactive runner (start `e2e:dev` first) |
 | `pnpm --filter client storybook` | Storybook on http://localhost:6006 |
 | `pnpm --filter api test` / `test:e2e` | API unit tests / HTTP-level e2e tests |
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [apps/api/README.md](apps/api/README.md) | API endpoints, auth modes, caching architecture |
+| [apps/client/README.md](apps/client/README.md) | Front-end features, testing layers, structure |
+| [infra/terraform/README.md](infra/terraform/README.md) | AWS infrastructure as code |
+| [docs/GUIDE.md](docs/GUIDE.md) · [docs/PORADNIK.md](docs/PORADNIK.md) | In-depth developer guide (EN / PL) |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · [docs/WDROZENIE.md](docs/WDROZENIE.md) | Step-by-step AWS deployment and CI/CD (EN / PL) |
 
 ## Testing strategy
 
@@ -131,7 +147,7 @@ Target: **WCAG 2.2 level AA**.
 | `security:images` | Trivy | Scans the exact images before deploy; fails on fixable HIGH/CRITICAL |
 | `infra:checkov` | Checkov | Terraform policies; documented inline skips only |
 
-Application-level controls: Cognito JWT verification (RS256, issuer / audience, ID tokens only), Helmet, strict CORS, whitelist validation, per-user ownership checks, escaped D3 tooltips (XSS), TLS to RDS verified against the AWS CA bundle, non-root containers.
+Application-level controls: Cognito JWT verification (RS256, issuer / audience, ID tokens only), local auth mode blocked in production, Helmet, strict CORS, whitelist validation, per-user ownership checks, escaped D3 tooltips (XSS), TLS to RDS verified against the AWS CA bundle, non-root containers.
 Transitive CVE fixes that upstream packages have not shipped yet are pinned in `pnpm.overrides`.
 
 ## Infrastructure & delivery
