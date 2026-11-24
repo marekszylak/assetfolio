@@ -9,13 +9,32 @@ variables:
   CLIENT_IMAGE: $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHORT_SHA
   API_IMAGE_LATEST: $CI_REGISTRY_IMAGE/api:latest
   CLIENT_IMAGE_LATEST: $CI_REGISTRY_IMAGE/client:latest
+  # Only the e2e job needs the Cypress binary
+  CYPRESS_INSTALL_BINARY: "0"
+  TERRAFORM_IMAGE: hashicorp/terraform:1.16.7
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.8
 
-# ─── STAGE: TEST ────────────────────────────────────────
-test:lint:
-  stage: test
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "master"
+
+# ─── TEMPLATES ──────────────────────────────────────────
+.on_mr_and_master:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "master"
+
+.only_master:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+
+.node:
   image: node:22-alpine
+  extends: .on_mr_and_master
   cache:
-    key: pnpm-$CI_COMMIT_REF_SLUG
+    key:
+      files: [pnpm-lock.yaml]
     paths:
       - .pnpm-store
   before_script:
@@ -23,53 +42,121 @@ test:lint:
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
     # Prisma client lives in gitignored src/generated — ESLint/typecheck needs it
-    - cd apps/api && npx prisma generate
+    - (cd apps/api && npx prisma generate)
+
+.infra:
+  image:
+    name: $TERRAFORM_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [infra/**/*]
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes: [infra/**/*]
+
+# ─── STAGE: TEST ────────────────────────────────────────
+test:lint:
+  extends: .node
+  stage: test
   script:
     - pnpm lint
-  only:
-    - master
-    - merge_requests
+    - pnpm --filter client check-types
+    - pnpm --filter client check-types:e2e
 
 test:api:
+  extends: .node
   stage: test
-  image: node:22-alpine
-  cache:
-    key: pnpm-$CI_COMMIT_REF_SLUG
-    paths:
-      - .pnpm-store
+  script:
+    - pnpm --filter api exec jest --ci --coverage
+    - pnpm --filter api test:e2e --ci
+  coverage: '/All files[^|]*\|[^|]*\s+([\d\.]+)/'
+  artifacts:
+    when: always
+    paths: [apps/api/coverage/]
+    expire_in: 7 days
+
+test:client:
+  extends: .node
+  stage: test
+  script:
+    - pnpm --filter client exec jest --ci --coverage --coverageReporters=text-summary --coverageReporters=cobertura
+  coverage: '/Lines\s*:\s*([\d\.]+)%/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: apps/client/coverage/cobertura-coverage.xml
+    expire_in: 7 days
+
+# Full user journeys in a real browser against a production build; API is stubbed with cy.intercept
+test:e2e:
+  extends: .node
+  stage: test
+  image: cypress/included:15.21.1
+  variables:
+    # Binary is preinstalled in the image
+    CYPRESS_INSTALL_BINARY: "0"
   before_script:
     - corepack enable && corepack prepare pnpm@9.0.0 --activate
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
-    - cd apps/api && npx prisma generate
   script:
-    - pnpm --filter api test
-  only:
-    - master
-    - merge_requests
+    - pnpm --filter client test:e2e
+  artifacts:
+    when: on_failure
+    paths: [apps/client/cypress/screenshots/]
+    expire_in: 7 days
+
+infra:validate:
+  extends: .infra
+  stage: test
+  script:
+    - cd infra/terraform
+    - terraform fmt -check -recursive
+    - terraform init -backend=false -input=false
+    - terraform validate
+
+infra:checkov:
+  extends: .infra
+  stage: test
+  image:
+    name: $CHECKOV_IMAGE
+    entrypoint: [""]
+  script:
+    - checkov -d infra/terraform --framework terraform --compact --quiet
 
 # ─── STAGE: BUILD ───────────────────────────────────────
+build:storybook:
+  extends: .node
+  stage: build
+  script:
+    - pnpm --filter client build-storybook
+  artifacts:
+    paths: [apps/client/storybook-static/]
+    expire_in: 7 days
+
 build:api:
+  extends: .only_master
   stage: build
   image: docker:27
   services:
     - docker:27-dind
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - docker build -f apps/api/Dockerfile -t $API_IMAGE -t $API_IMAGE_LATEST .
     - docker push $API_IMAGE
     - docker push $API_IMAGE_LATEST
-  only:
-    - master
 
 build:client:
+  extends: .only_master
   stage: build
   image: docker:27
   services:
     - docker:27-dind
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - |
       docker build -f apps/client/Dockerfile \
@@ -82,13 +169,28 @@ build:client:
         -t $CLIENT_IMAGE -t $CLIENT_IMAGE_LATEST .
     - docker push $CLIENT_IMAGE
     - docker push $CLIENT_IMAGE_LATEST
-  only:
-    - master
 
 # ─── STAGE: DEPLOY ──────────────────────────────────────
-deploy:production:
+# Publishes the component library to GitLab Pages
+pages:
+  extends: .only_master
   stage: deploy
   image: alpine:latest
+  needs: [build:storybook]
+  script:
+    - mv apps/client/storybook-static public
+  artifacts:
+    paths: [public]
+
+deploy:production:
+  variables:
+    # Ubuntu host from docs/DEPLOYMENT.md; Terraform-provisioned AL2023 hosts use /home/ec2-user/assetfolio
+    APP_DIR: /home/ubuntu/assetfolio
+  stage: deploy
+  image: alpine:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: manual
   before_script:
     - apk add --no-cache openssh-client bash
     - eval $(ssh-agent -s)
@@ -100,16 +202,13 @@ deploy:production:
     - |
       ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
       set -e
-      cd /home/ubuntu/assetfolio
+      cd "$APP_DIR"
       git pull origin master
-      docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      echo "$CI_REGISTRY_PASSWORD" | docker login -u gitlab-ci-token --password-stdin "$CI_REGISTRY"
       docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
-      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d --wait
       docker image prune -f
       EOF
-  only:
-    - master
-  when: manual
   environment:
     name: production
     url: https://assetfolio.site
