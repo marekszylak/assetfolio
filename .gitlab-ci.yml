@@ -1,6 +1,7 @@
 stages:
   - test
   - build
+  - scan
   - deploy
 
 variables:
@@ -13,6 +14,10 @@ variables:
   CYPRESS_INSTALL_BINARY: "0"
   TERRAFORM_IMAGE: hashicorp/terraform:1.16.7
   CHECKOV_IMAGE: bridgecrew/checkov:3.4.8
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  SEMGREP_IMAGE: semgrep/semgrep:1.184.0
+  TRIVY_IMAGE: aquasec/trivy:0.76.1
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.64.1-noble
 
 workflow:
   rules:
@@ -108,6 +113,77 @@ test:e2e:
     paths: [apps/client/cypress/screenshots/]
     expire_in: 7 days
 
+# Renders every Storybook story in Chromium, runs its play function and fails on any axe WCAG A/AA violation
+test:storybook-a11y:
+  extends: .node
+  stage: test
+  image: $PLAYWRIGHT_IMAGE
+  before_script:
+    # Playwright images ship Node without corepack
+    - npm install -g pnpm@9.0.0
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm --filter client test:storybook
+
+# ─── SECURITY ───────────────────────────────────────────
+# Secrets in the whole git history (reviewed false positives live in .gitleaksignore)
+security:secrets:
+  extends: .on_mr_and_master
+  stage: test
+  image:
+    name: $GITLEAKS_IMAGE
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - gitleaks git . --redact --no-banner --report-format sarif --report-path gitleaks.sarif
+  artifacts:
+    when: always
+    paths: [gitleaks.sarif]
+    expire_in: 30 days
+
+# SAST for TypeScript / Node / React / Next.js / JWT / Dockerfiles; blocks on WARNING and above
+security:sast:
+  extends: .on_mr_and_master
+  stage: test
+  image: $SEMGREP_IMAGE
+  variables:
+    SEMGREP_SEND_METRICS: "off"
+  script:
+    - >
+      semgrep scan
+      --config p/typescript --config p/nodejsscan --config p/react --config p/nextjs
+      --config p/jwt --config p/dockerfile
+      --severity WARNING --severity ERROR --error
+      --gitlab-sast --output gl-sast-report.json
+  artifacts:
+    when: always
+    reports:
+      sast: gl-sast-report.json
+    expire_in: 30 days
+
+# Known CVEs in the lockfile (prod + dev) and misconfigurations in Dockerfiles / compose
+security:dependencies:
+  extends: .on_mr_and_master
+  stage: test
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: .trivycache
+  cache:
+    key: trivy-db
+    paths: [.trivycache]
+  script:
+    - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --skip-dirs infra --skip-dirs .trivycache --exit-code 1 .
+    # Full report (all severities) for reviewers – never fails the job
+    - trivy fs --scanners vuln --format json --output trivy-fs.json --skip-dirs infra --skip-dirs .trivycache .
+  artifacts:
+    when: always
+    paths: [trivy-fs.json]
+    expire_in: 30 days
+
 infra:validate:
   extends: .infra
   stage: test
@@ -169,6 +245,26 @@ build:client:
         -t $CLIENT_IMAGE -t $CLIENT_IMAGE_LATEST .
     - docker push $CLIENT_IMAGE
     - docker push $CLIENT_IMAGE_LATEST
+
+# ─── STAGE: SCAN ────────────────────────────────────────
+# Scans the exact images that will be deployed (OS packages + node_modules); blocks the deploy
+security:images:
+  extends: .only_master
+  stage: scan
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  needs: [build:api, build:client]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+    TRIVY_CACHE_DIR: .trivycache
+  cache:
+    key: trivy-db
+    paths: [.trivycache]
+  script:
+    - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $API_IMAGE
+    - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $CLIENT_IMAGE
 
 # ─── STAGE: DEPLOY ──────────────────────────────────────
 # Publishes the component library to GitLab Pages
