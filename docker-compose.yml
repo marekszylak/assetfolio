@@ -1,8 +1,12 @@
+# Local development services.
+#   docker compose up -d                   -> PostgreSQL + Redis (all the app needs)
+#   docker compose --profile tools up -d   -> + pgAdmin (:5050), DynamoDB Local (:8000) + admin UI (:8001)
 services:
   # --- SQL Database (PostgreSQL) ---
   postgres:
     image: postgres:16-alpine
     container_name: assetfolio-postgres
+    restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
@@ -21,6 +25,7 @@ services:
 
   # --- SQL Admin UI (pgAdmin) ---
   pgadmin:
+    profiles: ["tools"]
     image: dpage/pgadmin4
     container_name: assetfolio-pgadmin
     environment:
@@ -38,6 +43,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: assetfolio-redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
@@ -53,6 +59,7 @@ services:
 
   # --- NoSQL Database (DynamoDB Local) ---
   dynamodb-local:
+    profiles: ["tools"]
     command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
     image: "amazon/dynamodb-local:latest"
     container_name: assetfolio-dynamodb
@@ -67,6 +74,7 @@ services:
 
   # --- DynamoDB Admin UI ---
   dynamodb-admin:
+    profiles: ["tools"]
     image: aaronshaf/dynamodb-admin
     container_name: assetfolio-dynamodb-admin
     ports:
