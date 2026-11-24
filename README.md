@@ -33,9 +33,9 @@ flowchart LR
 | Client | Next.js 16 (App Router), React 19, MUI 7, Redux Toolkit Query, D3.js, AWS Amplify |
 | API | NestJS 11, Prisma 7, PostgreSQL 16, Passport JWT (Cognito), class-validator, Swagger, Helmet |
 | Cache / pricing | Redis 7 (ioredis), stale-while-revalidate, rate limiting |
-| Testing | Jest, Testing Library, jest-axe, Supertest, Cypress + cypress-axe, Storybook test |
+| Testing | Jest, Testing Library, jest-axe, Supertest, Cypress + cypress-axe, Vitest + Playwright (Storybook) |
 | Tooling | Storybook 10 (a11y addon), ESLint, Prettier |
-| DevOps | Docker, Docker Compose, GitLab CI/CD, Terraform (AWS), Checkov |
+| DevOps & security | Docker, Docker Compose, GitLab CI/CD, Terraform (AWS), Checkov, Trivy, Semgrep, Gitleaks |
 
 ## Project Structure
 
@@ -105,7 +105,7 @@ pnpm dev
 | Unit (client) | Jest, Testing Library, jest-axe | Portfolio valuation maths, chart aggregation, i18n plurals, XSS escaping, components + axe |
 | Unit (API) | Jest | Services, controllers, pricing providers, cache, rate limiter, health checks |
 | API e2e | Jest + Supertest | Real Nest app (guards, pipes, Helmet, CORS) with in-memory DB / Redis doubles |
-| Component | Storybook 10 | Visual states in both themes and languages, `play` interaction tests, a11y panel |
+| Component | Storybook 10 + Vitest (Playwright) | Every story rendered in Chromium, `play` interaction tests, axe WCAG A/AA gate (`pnpm --filter client test:storybook`) |
 | End-to-end | Cypress + cypress-axe + Testing Library | Auth redirect, portfolio & asset CRUD, optimistic rollback, settings, keyboard chart access, WCAG scans |
 
 The Cypress suite is hermetic: `cy.mockApi()` stubs the REST API with a stateful in-memory backend and `cy.login()` seeds a Cognito session (Amplify only decodes tokens client-side; signatures are verified by the API). No cloud resources are needed in CI.
@@ -121,10 +121,23 @@ Target: **WCAG 2.2 level AA**.
 - Destructive confirmations use `alertdialog` and focus *Cancel* first.
 - `prefers-reduced-motion` disables CSS and D3 animations.
 
+## Security
+
+| Gate (CI job) | Tool | Policy |
+| --- | --- | --- |
+| `security:secrets` | Gitleaks | Whole git history; reviewed false positives in `.gitleaksignore` |
+| `security:sast` | Semgrep (TypeScript, Node, React, Next.js, JWT, Dockerfile rules) | Fails on WARNING+; GitLab SAST report |
+| `security:dependencies` | Trivy | Fails on fixable HIGH/CRITICAL CVEs in `pnpm-lock.yaml` and Dockerfile misconfigurations |
+| `security:images` | Trivy | Scans the exact images before deploy; fails on fixable HIGH/CRITICAL |
+| `infra:checkov` | Checkov | Terraform policies; documented inline skips only |
+
+Application-level controls: Cognito JWT verification (RS256, issuer / audience, ID tokens only), Helmet, strict CORS, whitelist validation, per-user ownership checks, escaped D3 tooltips (XSS), TLS to RDS verified against the AWS CA bundle, non-root containers.
+Transitive CVE fixes that upstream packages have not shipped yet are pinned in `pnpm.overrides`.
+
 ## Infrastructure & delivery
 
 - **Docker** – multi-stage images, non-root users, `HEALTHCHECK`s; Compose stacks wait for healthy dependencies.
-- **GitLab CI/CD** – lint & type-check, unit / API e2e / Cypress tests with coverage, Terraform `fmt` + `validate` + Checkov, Storybook published to GitLab Pages, images pushed to the registry, manual production deploy with `docker compose up --wait`.
+- **GitLab CI/CD** – lint & type-check, unit / API e2e / Cypress / Storybook a11y tests with coverage, security scans (see above), Terraform `fmt` + `validate` + Checkov, Storybook published to GitLab Pages, images pushed to the registry, manual production deploy with `docker compose up --wait`.
 - **Terraform** – see [`infra/terraform`](infra/terraform/README.md): VPC with private DB subnets, EC2 (IMDSv2, SSM), RDS (encrypted, TLS-only, Secrets Manager password), Cognito, CloudWatch alarms.
 
 ## Pricing API Limits & Cache Strategy
