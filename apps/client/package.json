@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "jest"
+    "test": "jest",
+    "test:cov": "jest --coverage",
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@aws-amplify/ui-react": "^6.13.2",
@@ -28,6 +30,7 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "14.6.1",
     "@types/d3": "^7.4.3",
     "@types/jest": "^29.5.14",
     "@types/node": "^20",

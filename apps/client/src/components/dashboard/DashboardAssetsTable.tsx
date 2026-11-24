@@ -28,19 +28,18 @@ import SettingsIcon from '@mui/icons-material/Settings';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useGetBatchQuotesMutation, useGetExchangeRateQuery } from '@/store/apiSlice';
 import { useSettings } from '@/contexts/SettingsContext';
-import type { Portfolio, Asset, AssetType } from '@/store/apiSlice';
+import type { Portfolio, Asset } from '@/store/apiSlice';
 import type { TranslationKey } from '@/i18n/en';
+import {
+  buildValuationRows,
+  collectQuoteRequests,
+  formatAmount,
+  type ValuationRow,
+} from '@/lib/portfolioValuation';
 import { TYPE_LABEL_KEYS, CURRENCY_SYMBOLS } from './chartConstants';
 
-interface FlatRow {
+interface FlatRow extends ValuationRow {
   asset: Asset;
-  portfolioId: string;
-  portfolioName: string;
-  amount: number;
-  price: number;
-  value: number;
-  portfolioPercent: number;
-  totalPercent: number;
 }
 
 type SortKey = 'symbol' | 'type' | 'portfolio' | 'date' | 'amount' | 'price' | 'value' | 'portfolioPercent' | 'totalPercent' | 'description';
@@ -107,62 +106,20 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
     });
   }, []);
 
-  const allAssets = useMemo(() => {
-    const assets: { type: AssetType; symbol: string }[] = [];
-    for (const p of portfolios) {
-      for (const a of p.assets) {
-        assets.push({ type: a.type, symbol: a.symbol.toUpperCase() });
-      }
-    }
-    return assets;
-  }, [portfolios]);
+  const quoteRequests = useMemo(() => collectQuoteRequests(portfolios), [portfolios]);
 
   useEffect(() => {
-    if (allAssets.length === 0) return;
-    const unique = Array.from(
-      new Map(allAssets.map((a) => [`${a.type}:${a.symbol}`, a])).values(),
-    );
-    fetchQuotes({ assets: unique });
-  }, [allAssets, fetchQuotes]);
+    if (quoteRequests.length === 0) return;
+    fetchQuotes({ assets: quoteRequests });
+  }, [quoteRequests, fetchQuotes]);
 
   const rows: FlatRow[] = useMemo(() => {
     if (!quotes) return [];
-
-    const portfolioTotals = new Map<string, number>();
-    let grandTotal = 0;
-
-    for (const p of portfolios) {
-      let pTotal = 0;
-      for (const a of p.assets) {
-        const key = `${a.type}:${a.symbol.toUpperCase()}`;
-        const price = (quotes[key]?.price ?? 0) * exchangeRate;
-        pTotal += Number(a.amount) * price;
-      }
-      portfolioTotals.set(p.id, pTotal);
-      grandTotal += pTotal;
-    }
-
-    const result: FlatRow[] = [];
-    for (const p of portfolios) {
-      const pTotal = portfolioTotals.get(p.id) ?? 0;
-      for (const a of p.assets) {
-        const key = `${a.type}:${a.symbol.toUpperCase()}`;
-        const price = (quotes[key]?.price ?? 0) * exchangeRate;
-        const amount = Number(a.amount);
-        const value = amount * price;
-        result.push({
-          asset: a,
-          portfolioId: p.id,
-          portfolioName: p.name,
-          amount,
-          price,
-          value,
-          portfolioPercent: pTotal > 0 ? (value / pTotal) * 100 : 0,
-          totalPercent: grandTotal > 0 ? (value / grandTotal) * 100 : 0,
-        });
-      }
-    }
-    return result;
+    const assetsById = new Map(portfolios.flatMap((p) => p.assets.map((a) => [a.id, a] as const)));
+    return buildValuationRows(portfolios, quotes, exchangeRate).flatMap((r) => {
+      const asset = assetsById.get(r.assetId);
+      return asset ? [{ ...r, asset }] : [];
+    });
   }, [portfolios, quotes, exchangeRate]);
 
   const sortedRows = useMemo(() => {
@@ -215,7 +172,7 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
       <Typography variant="caption" display="block">{t('tableType')}: {t(TYPE_LABEL_KEYS[row.asset.type])}</Typography>
       <Typography variant="caption" display="block">{t('tablePortfolio')}: {row.portfolioName}</Typography>
       <Typography variant="caption" display="block">{t('tableDate')}: {formatDate(row.asset.purchaseDate)}</Typography>
-      <Typography variant="caption" display="block">{t('tableAmount')}: {row.amount.toFixed(4).replace(/\.?0+$/, '')}</Typography>
+      <Typography variant="caption" display="block">{t('tableAmount')}: {formatAmount(row.amount)}</Typography>
       <Typography variant="caption" display="block">{t('tablePrice')}: {row.price.toFixed(2)} {currencySymbol}</Typography>
       <Typography variant="caption" display="block">{t('tableValue')}: {row.value.toFixed(2)} {currencySymbol}</Typography>
       <Typography variant="caption" display="block">{t('tablePortfolioPercent')}: {row.portfolioPercent.toFixed(1)}%</Typography>
@@ -310,7 +267,7 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
                       case 'type': content = t(TYPE_LABEL_KEYS[row.asset.type]); break;
                       case 'portfolio': content = row.portfolioName; break;
                       case 'date': content = formatDate(row.asset.purchaseDate); break;
-                      case 'amount': content = row.amount.toFixed(4).replace(/\.?0+$/, ''); break;
+                      case 'amount': content = formatAmount(row.amount); break;
                       case 'price': content = `${row.price.toFixed(2)} ${currencySymbol}`; break;
                       case 'value': content = `${row.value.toFixed(2)} ${currencySymbol}`; break;
                       case 'portfolioPercent': content = `${row.portfolioPercent.toFixed(1)}%`; break;

@@ -8,7 +8,7 @@ import type { TranslationKey } from '@/i18n/en';
 
 const dictionaries = { en, pl } as const;
 
-function polishPluralForm(count: number): 'one' | 'few' | 'many' {
+export function polishPluralForm(count: number): 'one' | 'few' | 'many' {
   if (count === 1) return 'one';
   const mod10 = count % 10;
   const mod100 = count % 100;
