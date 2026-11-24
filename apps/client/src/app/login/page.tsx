@@ -11,6 +11,8 @@ import {
   ToggleButton,
   Stack,
   useTheme,
+  Alert,
+  Button,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -23,6 +25,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSettings, type Language, type ThemeMode } from '@/contexts/SettingsContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MAIN_CONTENT_ID } from '@/components/a11y/SkipLink';
+import { IS_LOCAL_AUTH, LOCAL_DEMO_EMAIL } from '@/lib/authMode';
 import goldVault from '@/assets/gold_vault.jpg';
 import silverVault from '@/assets/silver_vault.jpg';
 
@@ -45,6 +48,25 @@ function RedirectAfterLogin() {
       <CircularProgress aria-hidden />
       <Typography sx={{ mt: 2 }} color="text.secondary">{t('loginRedirecting')}</Typography>
     </Box>
+  );
+}
+
+/** Local auth mode: one-click demo session instead of the Cognito Authenticator. */
+function LocalSignIn() {
+  const { signInLocal } = useAuth();
+  const { t } = useTranslation();
+  return (
+    <Stack spacing={2} alignItems="center">
+      <Alert severity="info" sx={{ textAlign: 'left' }}>
+        {t('loginLocalNotice')}
+      </Alert>
+      <Button variant="contained" size="large" onClick={signInLocal}>
+        {t('loginLocalButton')}
+      </Button>
+      <Typography variant="caption" color="text.secondary">
+        {LOCAL_DEMO_EMAIL}
+      </Typography>
+    </Stack>
   );
 }
 
@@ -160,10 +182,15 @@ export default function LoginPage() {
               {t('loginWelcome')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              {process.env.NEXT_PUBLIC_AWS_COGNITO_DOMAIN
-                ? t('loginSubtitleGoogle')
-                : t('loginSubtitle')}
+              {IS_LOCAL_AUTH
+                ? t('loginSubtitleLocal')
+                : process.env.NEXT_PUBLIC_AWS_COGNITO_DOMAIN
+                  ? t('loginSubtitleGoogle')
+                  : t('loginSubtitle')}
             </Typography>
+            {IS_LOCAL_AUTH ? (
+              <LocalSignIn />
+            ) : (
             <Box
               sx={{
                 '--amplify-colors-background-primary': isDark ? 'rgba(20,20,20,0.97)' : 'rgba(255,255,255,0.95)',
@@ -236,6 +263,7 @@ export default function LoginPage() {
                 <RedirectAfterLogin />
               </Authenticator>
             </Box>
+            )}
           </Box>
         </Paper>
       </Container>

@@ -7,6 +7,9 @@ const en = {
   loginSubtitle: 'Sign in with email',
   loginSubtitleGoogle: 'Sign in with email or Google',
   loginRedirecting: 'Redirecting...',
+  loginSubtitleLocal: 'Local development mode',
+  loginLocalNotice: 'AWS Cognito is disabled (AUTH_MODE=local). You will use a single demo account stored in your local database.',
+  loginLocalButton: 'Continue as demo user',
 
   // Dashboard
   myPortfolios: 'My Portfolios',

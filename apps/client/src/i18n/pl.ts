@@ -9,6 +9,9 @@ const pl: TranslationDict = {
   loginSubtitle: 'Zaloguj się przez email',
   loginSubtitleGoogle: 'Zaloguj się przez email lub Google',
   loginRedirecting: 'Przekierowanie...',
+  loginSubtitleLocal: 'Tryb lokalny (deweloperski)',
+  loginLocalNotice: 'AWS Cognito jest wyłączone (AUTH_MODE=local). Korzystasz z jednego konta demo zapisanego w lokalnej bazie danych.',
+  loginLocalButton: 'Kontynuuj jako użytkownik demo',
 
   // Dashboard
   myPortfolios: 'Moje portfele',

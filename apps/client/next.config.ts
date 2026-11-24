@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_AWS_COGNITO_USER_POOL_ID: process.env.AWS_COGNITO_USER_POOL_ID,
     NEXT_PUBLIC_AWS_COGNITO_CLIENT_ID: process.env.AWS_COGNITO_CLIENT_ID,
     NEXT_PUBLIC_AWS_COGNITO_DOMAIN: process.env.AWS_COGNITO_DOMAIN,
+    NEXT_PUBLIC_AUTH_MODE: process.env.AUTH_MODE ?? "cognito",
   },
 };
 

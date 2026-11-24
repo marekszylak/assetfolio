@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { fetchAuthSession } from 'aws-amplify/auth';
+import { IS_LOCAL_AUTH, LOCAL_AUTH_TOKEN } from '@/lib/authMode';
 
 export type AssetType = 'STOCK' | 'CRYPTO' | 'CASH' | 'METAL';
 
@@ -63,6 +64,10 @@ export const apiSlice = createApi({
   baseQuery: fetchBaseQuery({
     baseUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
     prepareHeaders: async (headers) => {
+      if (IS_LOCAL_AUTH) {
+        headers.set('Authorization', `Bearer ${LOCAL_AUTH_TOKEN}`);
+        return headers;
+      }
       try {
         const session = await fetchAuthSession();
         const token = session.tokens?.idToken?.toString();
