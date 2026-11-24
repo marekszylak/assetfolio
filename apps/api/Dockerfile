@@ -32,6 +32,11 @@ ENV NODE_ENV=production \
     API_PORT=4000 \
     DB_SSL_CA_PATH=/etc/ssl/certs/rds-global-bundle.pem
 
+# The base image ships npm/corepack with vulnerable bundled deps (Trivy). npm stays for
+# `npx prisma migrate deploy` inside the container, upgraded; corepack is not needed at runtime.
+RUN npm install -g npm@11.21.2 && npm cache clean --force && \
+    rm -rf /usr/local/lib/node_modules/corepack /usr/local/bin/corepack
+
 # Amazon RDS CA bundle – lets the API verify the database TLS certificate (no MITM)
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 
