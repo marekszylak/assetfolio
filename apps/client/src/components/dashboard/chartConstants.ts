@@ -1,6 +1,8 @@
 import * as d3 from 'd3';
 import type { AssetType } from '@/store/apiSlice';
 import type { TranslationKey } from '@/i18n/en';
+import { escapeHtml } from '@/lib/escapeHtml';
+import { formatAmount, percentOf } from '@/lib/portfolioValuation';
 
 export const TYPE_COLORS: Record<AssetType, string> = {
   STOCK: '#4682B4',
@@ -65,7 +67,8 @@ export function buildTooltipHtml(
   formatDate: (date: string | Date) => string,
   currencySymbol: string,
 ): string {
-  const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : '0.0';
+  // Portfolio names, symbols and descriptions are user input – always escape before `.html()`.
+  const pct = percentOf(d.value, total).toFixed(1);
   const portfolioNames = [...new Set(d.entries.map((e) => e.portfolioName))].join(', ');
   const dates = [...new Set(d.entries.map((e) => formatDate(e.date)))].join(', ');
   const descriptions = d.entries.map((e) => e.description).filter(Boolean) as string[];
@@ -73,19 +76,20 @@ export function buildTooltipHtml(
   const portfolioPercents = d.entries.length === 1
     ? d.entries[0].portfolioPercent.toFixed(1) + '%'
     : d.entries.map((e) => `${e.portfolioName}: ${e.portfolioPercent.toFixed(1)}%`).join(', ');
+  const currency = escapeHtml(currencySymbol);
 
   let html =
-    `<strong>${d.symbol}</strong><br/>` +
+    `<strong>${escapeHtml(d.symbol)}</strong><br/>` +
     `${t('tableType')}: ${t(TYPE_LABEL_KEYS[d.type])}<br/>` +
-    `${t('tablePortfolio')}: ${portfolioNames}<br/>` +
-    `${t('tableDate')}: ${dates}<br/>` +
-    `${t('tableAmount')}: ${d.amount.toFixed(4).replace(/\.?0+$/, '')}<br/>` +
-    `${t('tablePrice')}: ${d.price.toFixed(2)} ${currencySymbol}<br/>` +
-    `${t('tableValue')}: ${d.value.toFixed(2)} ${currencySymbol}<br/>` +
-    `${t('tablePortfolioPercent')}: ${portfolioPercents}<br/>` +
+    `${t('tablePortfolio')}: ${escapeHtml(portfolioNames)}<br/>` +
+    `${t('tableDate')}: ${escapeHtml(dates)}<br/>` +
+    `${t('tableAmount')}: ${formatAmount(d.amount)}<br/>` +
+    `${t('tablePrice')}: ${d.price.toFixed(2)} ${currency}<br/>` +
+    `${t('tableValue')}: ${d.value.toFixed(2)} ${currency}<br/>` +
+    `${t('tablePortfolioPercent')}: ${escapeHtml(portfolioPercents)}<br/>` +
     `${t('tableTotalPercent')}: ${pct}%`;
   if (uniqueDescs.length > 0) {
-    html += `<br/><em style="opacity:0.85">${t('tableDescription')}: ${uniqueDescs.join('; ')}</em>`;
+    html += `<br/><em style="opacity:0.85">${t('tableDescription')}: ${escapeHtml(uniqueDescs.join('; '))}</em>`;
   }
   return html;
 }
