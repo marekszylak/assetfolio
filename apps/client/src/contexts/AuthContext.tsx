@@ -39,9 +39,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  // Initial session check; ignores the result if the provider unmounts first
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let cancelled = false;
+    getCurrentUser()
+      .then((u) => !cancelled && setUser(u))
+      .catch(() => !cancelled && setUser(null))
+      .finally(() => !cancelled && setIsLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <AuthContext.Provider value={{ user, isLoading, signOut, refresh }}>
