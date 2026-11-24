@@ -30,6 +30,8 @@ describe('Assetfolio API (e2e)', () => {
   };
 
   beforeAll(async () => {
+    // Independent of a developer's local .env (which may use AUTH_MODE=local)
+    process.env.AUTH_MODE = 'cognito';
     process.env.AWS_COGNITO_REGION ??= 'eu-central-1';
     process.env.AWS_COGNITO_USER_POOL_ID ??= 'eu-central-1_TEST';
     process.env.AWS_COGNITO_CLIENT_ID ??= 'test-client-id';
