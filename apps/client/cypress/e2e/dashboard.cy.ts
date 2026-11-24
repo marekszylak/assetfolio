@@ -70,6 +70,18 @@ describe('Dashboard', () => {
     cy.focused().should('have.attr', 'id', 'main-content');
   });
 
+  it('honours prefers-reduced-motion', () => {
+    cy.window().its('matchMedia').should((matchMedia) => {
+      expect(matchMedia('(prefers-reduced-motion: reduce)').matches).to.eq(true);
+    });
+    cy.findByRole('table', { name: 'All assets' })
+      .find('tbody tr')
+      .first()
+      .should(($row) => {
+        expect(parseFloat(getComputedStyle($row[0]).transitionDuration)).to.be.lessThan(0.01);
+      });
+  });
+
   it('has no WCAG A/AA violations', () => {
     cy.findByRole('table', { name: 'All assets' }).should('be.visible');
     cy.checkPageA11y();

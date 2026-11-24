@@ -54,4 +54,16 @@ beforeEach(() => {
   // Default to a clean, English UI – specs override as needed.
   cy.clearAllLocalStorage();
   cy.clearAllCookies();
+
+  // Run with the OS "reduce motion" preference: the app then collapses its transitions, so axe
+  // never measures colour contrast mid-fade (flaky) – and the reduced-motion path is exercised.
+  if (Cypress.isBrowser({ family: 'chromium' })) {
+    cy.wrap(
+      Cypress.automation('remote:debugger:protocol', {
+        command: 'Emulation.setEmulatedMedia',
+        params: { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] },
+      }),
+      { log: false },
+    );
+  }
 });
