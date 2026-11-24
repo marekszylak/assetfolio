@@ -10,7 +10,7 @@ const config: Config = {
     '\.(jpg|jpeg|png|svg|gif|webp)$': '<rootDir>/test/fileMock.ts',
     '\.css$': '<rootDir>/test/fileMock.ts',
   },
-  testPathIgnorePatterns: ['<rootDir>/node_modules/', '<rootDir>/.next/', '<rootDir>/cypress/'],
+  testPathIgnorePatterns: ['<rootDir>/node_modules/', '<rootDir>/.next/', '<rootDir>/.next-e2e/', '<rootDir>/cypress/'],
   transform: {
     '^.+\.(ts|tsx)$': ['ts-jest', { tsconfig: { jsx: 'react-jsx' } }],
   },
