@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Box, CircularProgress } from '@mui/material';
+import { PageLoader } from '@/components/PageLoader';
 
 const PUBLIC_PATHS = ['/login'];
 
@@ -11,40 +11,17 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
 
   useEffect(() => {
     if (isLoading) return;
-    const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
     if (!isPublic && !user) {
       router.replace('/login');
     }
-  }, [user, isLoading, pathname, router]);
+  }, [user, isLoading, isPublic, router]);
 
-  if (isLoading) {
-    return (
-      <Box
-        display="flex"
-        justifyContent="center"
-        alignItems="center"
-        minHeight="100vh"
-      >
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
-  if (!isPublic && !user) {
-    return (
-      <Box
-        display="flex"
-        justifyContent="center"
-        alignItems="center"
-        minHeight="100vh"
-      >
-        <CircularProgress />
-      </Box>
-    );
+  if (isLoading || (!isPublic && !user)) {
+    return <PageLoader minHeight="100vh" />;
   }
 
   return <>{children}</>;

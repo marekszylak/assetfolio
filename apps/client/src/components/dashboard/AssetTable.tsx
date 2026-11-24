@@ -11,13 +11,15 @@ import {
   IconButton,
   Typography,
   Fade,
+  Box,
 } from '@mui/material';
+import { visuallyHidden } from '@/lib/a11y';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettings } from '@/contexts/SettingsContext';
 import type { Asset } from '@/store/apiSlice';
-import { TYPE_LABEL_KEYS } from './chartConstants';
+import { TYPE_LABEL_KEYS } from './assetTypeStyles';
 
 interface AssetTableProps {
   assets: Asset[];
@@ -32,7 +34,7 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
 
   return (
     <TableContainer component={Paper} sx={{ mt: 3, boxShadow: 'none', border: '1px solid', borderColor: 'divider' }}>
-      <Table size="small">
+      <Table size="small" aria-label={t('portfolioAssetsTableLabel')}>
         <TableHead>
           <TableRow sx={{ bgcolor: 'action.hover' }}>
             <TableCell><strong>{t('tableSymbol')}</strong></TableCell>
@@ -40,7 +42,9 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
             <TableCell><strong>{t('tableType')}</strong></TableCell>
             <TableCell><strong>{t('tableDate')}</strong></TableCell>
             <TableCell><strong>{t('tableDescription')}</strong></TableCell>
-            <TableCell align="right" />
+            <TableCell align="right">
+              <Box component="span" sx={visuallyHidden}>{t('actionsColumn')}</Box>
+            </TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -63,6 +67,7 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
                   <IconButton
                     size="small"
                     onClick={() => onEdit(a)}
+                    aria-label={`${t('actionEdit')}: ${a.symbol}`}
                     sx={{ '&:hover': { bgcolor: 'primary.light', color: 'white' }, mr: 0.5 }}
                   >
                     <EditIcon fontSize="small" />
@@ -71,6 +76,7 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
                     size="small"
                     color="error"
                     onClick={() => onDelete(portfolioId, a.id)}
+                    aria-label={`${t('actionDelete')}: ${a.symbol}`}
                     sx={{ '&:hover': { bgcolor: 'error.light', color: 'white' } }}
                   >
                     <DeleteIcon fontSize="small" />

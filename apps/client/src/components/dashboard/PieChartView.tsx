@@ -4,10 +4,15 @@ import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
 import { Box, useTheme } from '@mui/material';
 import { useTranslation } from '@/hooks/useTranslation';
+import { motionDuration } from '@/lib/motion';
+import { visuallyHidden } from '@/lib/a11y';
 import {
   buildMetalGradients,
   buildTooltipHtml,
+  datumAriaLabel,
+  isActivationKey,
   positionTooltip,
+  positionTooltipAtElement,
   TOOLTIP_SX,
   type ChartDatum,
 } from './chartConstants';
@@ -32,6 +37,7 @@ export function PieChartView({ data, currencySymbol, isDark, formatDate, onAsset
     const width = 400;
     const height = 400;
     const radius = Math.min(width, height) / 2 - 10;
+    const hoverMs = motionDuration(150);
 
     const svg = d3
       .select(svgRef.current)
@@ -50,6 +56,15 @@ export function PieChartView({ data, currencySymbol, isDark, formatDate, onAsset
     const tooltip = d3.select(tooltipRef.current);
     const total = data.reduce((sum, d) => sum + d.value, 0);
 
+    const highlight = (node: SVGPathElement, d: d3.PieArcDatum<ChartDatum>) => {
+      d3.select(node).transition().duration(hoverMs).attr('d', () => arcHover(d) ?? '');
+      tooltip.style('opacity', '1').html(buildTooltipHtml(d.data, total, t, formatDate, currencySymbol));
+    };
+    const unhighlight = (node: SVGPathElement, d: d3.PieArcDatum<ChartDatum>) => {
+      d3.select(node).transition().duration(hoverMs).attr('d', () => arc(d) ?? '');
+      tooltip.style('opacity', '0');
+    };
+
     const slices = g
       .selectAll('path')
       .data(pie(data))
@@ -62,34 +77,46 @@ export function PieChartView({ data, currencySymbol, isDark, formatDate, onAsset
       })
       .attr('stroke', 'rgba(30,30,30,0.6)')
       .attr('stroke-width', 1.5)
+      .attr('class', 'chart-focusable')
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', (d) => datumAriaLabel(d.data, total, currencySymbol, t))
       .style('cursor', 'pointer');
 
     slices
       .on('mouseover', function (_event, d) {
-        d3.select(this)
-          .transition()
-          .duration(150)
-          .attr('d', () => arcHover(d) ?? '');
-        tooltip.style('opacity', '1').html(buildTooltipHtml(d.data, total, t, formatDate, currencySymbol));
+        highlight(this, d);
       })
       .on('mousemove', function (event) {
         positionTooltip(tooltipRef.current, tooltip, event);
       })
       .on('mouseout', function (_event, d) {
-        d3.select(this).transition().duration(150).attr('d', () => arc(d) ?? '');
-        tooltip.style('opacity', '0');
+        unhighlight(this, d);
+      })
+      .on('focus', function (_event, d) {
+        highlight(this, d);
+        positionTooltipAtElement(tooltipRef.current, tooltip, this);
+      })
+      .on('blur', function (_event, d) {
+        unhighlight(this, d);
+      })
+      .on('keydown', function (event: KeyboardEvent, d) {
+        if (!isActivationKey(event)) return;
+        event.preventDefault();
+        onAssetClick?.(d.data);
       })
       .on('click', function (_event, d) {
         onAssetClick?.(d.data);
       });
 
-    g.append('text')
+    const center = g.append('g').attr('aria-hidden', 'true');
+    center.append('text')
       .attr('text-anchor', 'middle')
       .attr('dy', '-0.2em')
       .style('font-size', '18px')
       .style('fill', theme.palette.text.secondary)
       .text(t('chartTotal'));
-    g.append('text')
+    center.append('text')
       .attr('text-anchor', 'middle')
       .attr('dy', '1.2em')
       .style('font-size', '18px')
@@ -98,10 +125,19 @@ export function PieChartView({ data, currencySymbol, isDark, formatDate, onAsset
       .text(`${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`);
   }, [data, t, currencySymbol, theme, formatDate, onAssetClick]);
 
+  const total = data.reduce((sum, d) => sum + d.value, 0);
+
   return (
     <Box position="relative" sx={{ width: 300, height: 300 }}>
-      <svg ref={svgRef} />
-      <Box ref={tooltipRef} sx={TOOLTIP_SX(isDark)} />
+      {/* svg children are owned by d3 – keep React-rendered nodes outside of it */}
+      <svg
+        ref={svgRef}
+        role="group"
+        aria-label={`${t('chartPie')}. ${t('chartTotal')}: ${total.toFixed(2)} ${currencySymbol}`}
+        aria-describedby="pie-chart-desc"
+      />
+      <Box id="pie-chart-desc" sx={visuallyHidden}>{t('chartDescription')}</Box>
+      <Box ref={tooltipRef} aria-hidden sx={TOOLTIP_SX(isDark)} />
     </Box>
   );
 }

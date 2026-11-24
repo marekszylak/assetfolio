@@ -6,6 +6,7 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { PortfolioCard } from './PortfolioCard';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { Portfolio } from '@/store/apiSlice';
+import { visuallyHidden } from '@/lib/a11y';
 
 interface PortfolioListProps {
   portfolios: Portfolio[];
@@ -25,7 +26,10 @@ export function PortfolioList({
   const { t } = useTranslation();
 
   return (
-    <Box>
+    <Box component="section" aria-labelledby="portfolios-heading">
+      <Typography id="portfolios-heading" component="h2" sx={visuallyHidden}>
+        {t('myPortfolios')}
+      </Typography>
       {Boolean(error) && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {t('portfolioApiError')}
@@ -36,7 +40,7 @@ export function PortfolioList({
         <Card>
           <CardContent sx={{ textAlign: 'center', py: 8 }}>
             <AccountBalanceWalletIcon sx={{ fontSize: 72, color: 'grey.300', mb: 2 }} />
-            <Typography variant="h6" color="text.secondary">
+            <Typography variant="h6" component="p" color="text.secondary">
               {t('portfolioEmpty')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 3, maxWidth: 400, mx: 'auto' }}>

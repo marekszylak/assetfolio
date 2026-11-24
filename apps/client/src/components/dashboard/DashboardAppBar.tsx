@@ -34,6 +34,7 @@ export function DashboardAppBar() {
         <Toolbar sx={{ justifyContent: 'space-between' }}>
           <Typography
             variant="h4"
+            component="h1"
             fontWeight={900}
             letterSpacing="0.04em"
             color="primary"
@@ -44,6 +45,7 @@ export function DashboardAppBar() {
             {email && (
               <Box display="flex" alignItems="center" gap={1}>
                 <Avatar
+                  aria-hidden
                   sx={{
                     width: 30,
                     height: 30,
@@ -61,6 +63,9 @@ export function DashboardAppBar() {
             )}
             <IconButton
               onClick={() => setSettingsOpen(true)}
+              aria-label={t('openSettings')}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
               size="small"
               sx={{ color: theme.palette.primary.main }}
             >

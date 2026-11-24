@@ -90,6 +90,8 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
 
   return (
     <Paper
+      component="section"
+      aria-labelledby="allocation-heading"
       sx={{
         p: 3,
         mb: 3,
@@ -106,13 +108,15 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
       }}
     >
       <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
-        <Typography variant="h6">
+        <Typography id="allocation-heading" variant="h6" component="h2">
           {t('assetAllocation')}
         </Typography>
-        <Box>
+        <Box role="group" aria-label={t('chartViewLabel')}>
           <IconButton
             size="small"
             onClick={() => setChartMode('pie')}
+            aria-label={t('chartPie')}
+            aria-pressed={chartMode === 'pie'}
             sx={{
               color: chartMode === 'pie' ? 'primary.main' : 'text.secondary',
               bgcolor: chartMode === 'pie' ? 'action.selected' : 'transparent',
@@ -124,6 +128,8 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
           <IconButton
             size="small"
             onClick={() => setChartMode('bar')}
+            aria-label={t('chartBar')}
+            aria-pressed={chartMode === 'bar'}
             sx={{
               color: chartMode === 'bar' ? 'primary.main' : 'text.secondary',
               bgcolor: chartMode === 'bar' ? 'action.selected' : 'transparent',
@@ -138,10 +144,11 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
           const ChartComponent = CHART_VIEWS[chartMode];
           return <ChartComponent data={chartData} currencySymbol={currencySymbol} isDark={isDark} formatDate={formatDate} onAssetClick={handleChartClick} />;
         })()}
-        <Box>
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {legendItems.map((item) => (
-            <Box key={item.type} display="flex" alignItems="center" gap={1} mb={1.5}>
+            <Box component="li" key={item.type} display="flex" alignItems="center" gap={1} mb={1.5}>
               <Box
+                aria-hidden
                 sx={{
                   width: 14,
                   height: 14,

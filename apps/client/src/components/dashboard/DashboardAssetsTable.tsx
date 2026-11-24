@@ -16,12 +16,13 @@ import {
   Box,
   Typography,
   Popover,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
   Checkbox,
+  FormControl,
+  FormLabel,
+  FormGroup,
+  FormControlLabel,
 } from '@mui/material';
+import { visuallyHidden } from '@/lib/a11y';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -36,7 +37,7 @@ import {
   formatAmount,
   type ValuationRow,
 } from '@/lib/portfolioValuation';
-import { TYPE_LABEL_KEYS, CURRENCY_SYMBOLS } from './chartConstants';
+import { TYPE_LABEL_KEYS, CURRENCY_SYMBOLS } from './assetTypeStyles';
 
 interface FlatRow extends ValuationRow {
   asset: Asset;
@@ -187,13 +188,14 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
 
   return (
     <TableContainer component={Paper} sx={{ mb: 3, boxShadow: 'none', border: '1px solid', borderColor: 'divider', overflowX: 'auto' }}>
-      <Table size="small">
+      <Table size="small" aria-label={t('assetsTableLabel')}>
         <TableHead>
           <TableRow sx={{ bgcolor: 'action.hover' }}>
             {columns.map((col, idx) => (
               <TableCell
                 key={col.key}
                 align={col.align}
+                sortDirection={sortKey === col.key ? sortDir : false}
                 sx={idx === 0 ? stickyFirstCol : undefined}
               >
                 <TableSortLabel
@@ -206,7 +208,14 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
               </TableCell>
             ))}
             <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-              <IconButton size="small" onClick={(e) => setColAnchor(e.currentTarget)}>
+              <Box component="span" sx={visuallyHidden}>{t('actionsColumn')}</Box>
+              <IconButton
+                size="small"
+                onClick={(e) => setColAnchor(e.currentTarget)}
+                aria-label={t('columnSettings')}
+                aria-haspopup="dialog"
+                aria-expanded={Boolean(colAnchor)}
+              >
                 <SettingsIcon fontSize="small" />
               </IconButton>
               <Popover
@@ -216,21 +225,26 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
                 anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                 transformOrigin={{ vertical: 'top', horizontal: 'right' }}
               >
-                <List dense sx={{ minWidth: 200 }}>
-                  {ALL_COLUMNS.map((col) => (
-                    <ListItemButton key={col.key} onClick={() => toggleColumn(col.key)} dense>
-                      <ListItemIcon sx={{ minWidth: 36 }}>
-                        <Checkbox
-                          edge="start"
-                          checked={visibleCols.includes(col.key)}
-                          size="small"
-                          disableRipple
-                        />
-                      </ListItemIcon>
-                      <ListItemText primary={t(col.label)} />
-                    </ListItemButton>
-                  ))}
-                </List>
+                <FormControl component="fieldset" sx={{ minWidth: 200, px: 2, py: 1 }}>
+                  <FormLabel component="legend" sx={{ fontSize: '0.85rem', mb: 0.5 }}>
+                    {t('columnSettings')}
+                  </FormLabel>
+                  <FormGroup>
+                    {ALL_COLUMNS.map((col) => (
+                      <FormControlLabel
+                        key={col.key}
+                        label={t(col.label)}
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={visibleCols.includes(col.key)}
+                            onChange={() => toggleColumn(col.key)}
+                          />
+                        }
+                      />
+                    ))}
+                  </FormGroup>
+                </FormControl>
               </Popover>
             </TableCell>
           </TableRow>
@@ -284,6 +298,7 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
                     <IconButton
                       size="small"
                       onClick={(e) => { e.stopPropagation(); onEditAsset(row.portfolioId, row.asset); }}
+                      aria-label={`${t('actionEdit')}: ${row.asset.symbol} (${row.portfolioName})`}
                       sx={{ '&:hover': { bgcolor: 'primary.light', color: 'white' }, mr: 0.5 }}
                     >
                       <EditIcon fontSize="small" />
@@ -292,6 +307,7 @@ export function DashboardAssetsTable({ portfolios, onEditAsset, onDeleteAsset }:
                       size="small"
                       color="error"
                       onClick={(e) => { e.stopPropagation(); onDeleteAsset(row.portfolioId, row.asset.id); }}
+                      aria-label={`${t('actionDelete')}: ${row.asset.symbol} (${row.portfolioName})`}
                       sx={{ '&:hover': { bgcolor: 'error.light', color: 'white' } }}
                     >
                       <DeleteIcon fontSize="small" />

@@ -108,6 +108,28 @@ const en = {
   assetDeleted: 'Asset deleted',
   accountDeleted: 'Account deleted',
   errorOccurred: 'Something went wrong',
+
+  // Accessibility (screen-reader labels, page titles)
+  pageTitleDashboard: 'Dashboard – AssetFolio',
+  pageTitleLogin: 'Sign in – AssetFolio',
+  skipToContent: 'Skip to main content',
+  loading: 'Loading…',
+  openSettings: 'Open settings',
+  closeSettings: 'Close settings',
+  actionEdit: 'Edit',
+  actionDelete: 'Delete',
+  actionsColumn: 'Actions',
+  deletePortfolioLabel: 'Delete portfolio',
+  columnSettings: 'Choose visible columns',
+  chartViewLabel: 'Chart type',
+  chartPie: 'Pie chart',
+  chartBar: 'Bar chart',
+  chartDescription: 'Asset allocation chart. Use Tab to move between assets and Enter to edit one.',
+  chartOfTotal: 'of total',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  assetsTableLabel: 'All assets',
+  portfolioAssetsTableLabel: 'Assets in portfolio',
 } as const;
 
 export type TranslationKey = keyof typeof en;

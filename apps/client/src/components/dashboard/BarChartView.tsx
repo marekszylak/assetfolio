@@ -4,10 +4,15 @@ import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
 import { Box, useTheme } from '@mui/material';
 import { useTranslation } from '@/hooks/useTranslation';
+import { motionDuration } from '@/lib/motion';
+import { visuallyHidden } from '@/lib/a11y';
 import {
   buildMetalGradients,
   buildTooltipHtml,
+  datumAriaLabel,
+  isActivationKey,
   positionTooltip,
+  positionTooltipAtElement,
   TOOLTIP_SX,
   type ChartDatum,
 } from './chartConstants';
@@ -60,7 +65,9 @@ export function BarChartView({ data, currencySymbol, isDark, formatDate, onAsset
 
     const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
 
+    // Axes, grid and labels are visual duplicates of the per-bar aria-labels
     g.append('g')
+      .attr('aria-hidden', 'true')
       .call(d3.axisLeft(y).tickSize(0))
       .call((sel) => sel.select('.domain').remove())
       .selectAll('text')
@@ -86,6 +93,7 @@ export function BarChartView({ data, currencySymbol, isDark, formatDate, onAsset
       .attr('stroke-width', 1);
 
     const xAxis = g.append('g')
+      .attr('aria-hidden', 'true')
       .attr('transform', `translate(0,${innerHeight})`);
 
     xAxis.append('line')
@@ -125,39 +133,63 @@ export function BarChartView({ data, currencySymbol, isDark, formatDate, onAsset
       })
       .attr('stroke', 'rgba(30,30,30,0.4)')
       .attr('stroke-width', 1)
+      .attr('aria-hidden', 'true')
       .style('cursor', 'pointer')
       .transition()
-      .duration(500)
-      .delay((_d, i) => i * 40)
+      .duration(motionDuration(500))
+      .delay((_d, i) => motionDuration(i * 40))
       .attr('width', (d) => x(d.value));
 
+    const setBarOpacity = (d: ChartDatum, opacity: number) =>
+      g.selectAll<SVGRectElement, ChartDatum>('rect.bar')
+        .filter((bd) => bd.symbol === d.symbol)
+        .transition().duration(motionDuration(100))
+        .attr('opacity', opacity);
+
+    const show = (d: ChartDatum) => {
+      setBarOpacity(d, 0.85);
+      tooltip.style('opacity', '1').html(buildTooltipHtml(d, total, t, formatDate, currencySymbol));
+    };
+    const hide = (d: ChartDatum) => {
+      setBarOpacity(d, 1);
+      tooltip.style('opacity', '0');
+    };
+
+    // Transparent full-width rows are the interactive (and focusable) targets
     g.selectAll('rect.bar-overlay')
       .data(sorted)
       .enter()
       .append('rect')
-      .attr('class', 'bar-overlay')
+      .attr('class', 'bar-overlay chart-focusable')
       .attr('y', (d) => y(d.symbol)!)
       .attr('height', y.bandwidth())
       .attr('x', 0)
       .attr('width', innerWidth)
       .attr('fill', 'transparent')
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', (d) => datumAriaLabel(d, total, currencySymbol, t))
       .style('cursor', 'pointer')
       .on('mouseover', function (_event, d) {
-        g.selectAll<SVGRectElement, ChartDatum>('rect.bar')
-          .filter((bd) => bd.symbol === d.symbol)
-          .transition().duration(100)
-          .attr('opacity', 0.85);
-        tooltip.style('opacity', '1').html(buildTooltipHtml(d, total, t, formatDate, currencySymbol));
+        show(d);
       })
       .on('mousemove', function (event) {
         positionTooltip(tooltipRef.current, tooltip, event);
       })
       .on('mouseout', function (_event, d) {
-        g.selectAll<SVGRectElement, ChartDatum>('rect.bar')
-          .filter((bd) => bd.symbol === d.symbol)
-          .transition().duration(100)
-          .attr('opacity', 1);
-        tooltip.style('opacity', '0');
+        hide(d);
+      })
+      .on('focus', function (_event, d) {
+        show(d);
+        positionTooltipAtElement(tooltipRef.current, tooltip, this);
+      })
+      .on('blur', function (_event, d) {
+        hide(d);
+      })
+      .on('keydown', function (event: KeyboardEvent, d) {
+        if (!isActivationKey(event)) return;
+        event.preventDefault();
+        onAssetClick?.(d);
       })
       .on('click', function (_event, d) {
         onAssetClick?.(d);
@@ -168,6 +200,7 @@ export function BarChartView({ data, currencySymbol, isDark, formatDate, onAsset
       .enter()
       .append('text')
       .attr('class', 'value-label')
+      .attr('aria-hidden', 'true')
       .attr('x', (d) => x(d.value) + 8)
       .attr('y', (d) => y(d.symbol)! + y.bandwidth() / 2)
       .attr('dy', '0.35em')
@@ -180,10 +213,19 @@ export function BarChartView({ data, currencySymbol, isDark, formatDate, onAsset
       });
   }, [data, t, currencySymbol, theme, formatDate, isDark, onAssetClick]);
 
+  const total = data.reduce((sum, d) => sum + d.value, 0);
+
   return (
     <Box position="relative" sx={{ width: '100%', maxWidth: 550 }}>
-      <svg ref={svgRef} />
-      <Box ref={tooltipRef} sx={TOOLTIP_SX(isDark)} />
+      {/* svg children are owned by d3 – keep React-rendered nodes outside of it */}
+      <svg
+        ref={svgRef}
+        role="group"
+        aria-label={`${t('chartBar')}. ${t('chartTotal')}: ${total.toFixed(2)} ${currencySymbol}`}
+        aria-describedby="bar-chart-desc"
+      />
+      <Box id="bar-chart-desc" sx={visuallyHidden}>{t('chartDescription')}</Box>
+      <Box ref={tooltipRef} aria-hidden sx={TOOLTIP_SX(isDark)} />
     </Box>
   );
 }
