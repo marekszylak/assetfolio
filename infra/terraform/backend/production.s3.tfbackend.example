@@ -1,0 +1,5 @@
+bucket       = "assetfolio-terraform-state-<account-id>"
+key          = "production/terraform.tfstate"
+region       = "eu-central-1"
+encrypt      = true
+use_lockfile = true
