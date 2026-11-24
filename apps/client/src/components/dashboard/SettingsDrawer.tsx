@@ -126,8 +126,8 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             size="small"
             sx={{ mb: 3 }}
           >
-            <ToggleButton value="en" lang="en" aria-label="English">ENG</ToggleButton>
-            <ToggleButton value="pl" lang="pl" aria-label="Polski">POL</ToggleButton>
+            <ToggleButton value="en" lang="en" aria-label="ENG – English">ENG</ToggleButton>
+            <ToggleButton value="pl" lang="pl" aria-label="POL – Polski">POL</ToggleButton>
           </ToggleButtonGroup>
 
           {/* Currency */}

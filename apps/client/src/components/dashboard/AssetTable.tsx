@@ -60,7 +60,7 @@ export function AssetTable({ assets, onDelete, onEdit, portfolioId }: AssetTable
                 <TableCell>{a.amount}</TableCell>
                 <TableCell>{t(TYPE_LABEL_KEYS[a.type])}</TableCell>
                 <TableCell>{formatDate(a.purchaseDate)}</TableCell>
-                <TableCell sx={{ color: a.description ? 'text.primary' : 'text.disabled' }}>
+                <TableCell sx={{ color: a.description ? 'text.primary' : 'text.secondary' }}>
                   {a.description || '—'}
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>

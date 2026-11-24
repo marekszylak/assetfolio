@@ -95,8 +95,8 @@ export default function LoginPage() {
             '& .MuiToggleButton-root': { px: 1.5, py: 0.5, fontSize: '0.8rem', fontWeight: 600 },
           }}
         >
-          <ToggleButton value="en" lang="en" aria-label="English">EN</ToggleButton>
-          <ToggleButton value="pl" lang="pl" aria-label="Polski">PL</ToggleButton>
+          <ToggleButton value="en" lang="en" aria-label="EN – English">EN</ToggleButton>
+          <ToggleButton value="pl" lang="pl" aria-label="PL – Polski">PL</ToggleButton>
         </ToggleButtonGroup>
 
         <ToggleButtonGroup
