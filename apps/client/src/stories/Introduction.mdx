@@ -1,0 +1,23 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Introduction" />
+
+# AssetFolio UI
+
+Component catalogue for the AssetFolio dashboard (Next.js 16, React 19, MUI 7, D3).
+
+## How to use
+
+- **Theme** and **Language** switches in the toolbar re-render every story with the app's own MUI theme and EN / PL dictionaries.
+- The **Accessibility** panel runs axe-core against WCAG 2.2 A/AA rules for the current story.
+- Stories with a `play` function double as interaction tests (keyboard flows, callbacks).
+
+## Accessibility conventions
+
+| Area | Convention |
+| --- | --- |
+| Icon-only buttons | Always have an `aria-label` that includes the object they act on, e.g. _"Delete: AAPL"_. |
+| Colour | Never the only carrier of meaning – asset types are also named in text. |
+| Dialogs | Labelled by their title; destructive confirmations use `alertdialog` and focus **Cancel** first. |
+| Charts | SVG is a labelled `group`; every slice / bar is focusable and activates with Enter / Space. |
+| Motion | `prefers-reduced-motion` disables CSS and D3 transitions. |
