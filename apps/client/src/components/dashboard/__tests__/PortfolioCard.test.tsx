@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import { renderWithProviders, screen } from '@/test/render';
 import { makeAsset, makePortfolio } from '@/test/fixtures';
 import { PortfolioCard } from '../PortfolioCard';
@@ -35,10 +36,23 @@ describe('PortfolioCard', () => {
     const onDelete = jest.fn();
     renderWithProviders(<PortfolioCard portfolio={portfolio} onManage={onManage} onDelete={onDelete} />);
 
-    const buttons = screen.getAllByRole('button');
-    await userEvent.click(buttons[buttons.length - 1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete portfolio: Test Portfolio' }));
 
     expect(onDelete).toHaveBeenCalledWith('p1');
     expect(onManage).not.toHaveBeenCalled();
+  });
+
+  it('conveys asset types as text, not only colour', () => {
+    renderWithProviders(<PortfolioCard portfolio={portfolio} onManage={jest.fn()} onDelete={jest.fn()} />);
+
+    expect(screen.getByText('Stocks: 1')).toBeInTheDocument();
+    expect(screen.getByText('Crypto: 1')).toBeInTheDocument();
+  });
+
+  it('has no detectable accessibility violations', async () => {
+    const { container } = renderWithProviders(
+      <PortfolioCard portfolio={portfolio} onManage={jest.fn()} onDelete={jest.fn()} />,
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
