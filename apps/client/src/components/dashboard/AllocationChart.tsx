@@ -8,7 +8,9 @@ import type { Portfolio, Asset, AssetType } from '@/store/apiSlice';
 import { useGetBatchQuotesMutation, useGetExchangeRateQuery } from '@/store/apiSlice';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useTranslation } from '@/hooks/useTranslation';
-import { TYPE_COLORS, TYPE_LABEL_KEYS, CURRENCY_SYMBOLS, type AssetEntry, type ChartDatum } from './chartConstants';
+import { buildValuationRows, collectQuoteRequests } from '@/lib/portfolioValuation';
+import { aggregateChartData } from '@/lib/chartData';
+import { TYPE_COLORS, TYPE_LABEL_KEYS, CURRENCY_SYMBOLS, type ChartDatum } from './chartConstants';
 import { PieChartView } from './PieChartView';
 import { BarChartView } from './BarChartView';
 
@@ -47,67 +49,18 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
   const currencySymbol = CURRENCY_SYMBOLS[currency] ?? currency;
   const isDark = theme.palette.mode === 'dark';
 
-  const allAssets = useMemo(() => {
-    const assets: { type: AssetType; symbol: string; amount: number; portfolioId: string; assetId: string; portfolioName: string; date: string; description?: string | null; asset: Asset }[] = [];
-    for (const p of portfolios) {
-      for (const a of p.assets) {
-        assets.push({ type: a.type, symbol: a.symbol.toUpperCase(), amount: Number(a.amount), portfolioId: p.id, assetId: a.id, portfolioName: p.name, date: a.purchaseDate, description: a.description, asset: a });
-      }
-    }
-    return assets;
-  }, [portfolios]);
+  const quoteRequests = useMemo(() => collectQuoteRequests(portfolios), [portfolios]);
 
   useEffect(() => {
-    if (allAssets.length === 0) return;
-    const uniqueAssets = Array.from(
-      new Map(allAssets.map((a) => [`${a.type}:${a.symbol}`, { type: a.type, symbol: a.symbol }])).values(),
-    );
-    fetchQuotes({ assets: uniqueAssets });
-  }, [allAssets, fetchQuotes]);
+    if (quoteRequests.length === 0) return;
+    fetchQuotes({ assets: quoteRequests });
+  }, [quoteRequests, fetchQuotes]);
 
   const chartData: ChartDatum[] = useMemo(() => {
-    if (!quotes || allAssets.length === 0) return [];
-
-    const portfolioTotals = new Map<string, number>();
-    for (const a of allAssets) {
-      const price = (quotes[`${a.type}:${a.symbol}`]?.price ?? 0) * exchangeRate;
-      portfolioTotals.set(a.portfolioId, (portfolioTotals.get(a.portfolioId) ?? 0) + a.amount * price);
-    }
-
-    const agg = new Map<string, ChartDatum>();
-    for (const a of allAssets) {
-      const key = `${a.type}:${a.symbol}`;
-      const price = (quotes[key]?.price ?? 0) * exchangeRate;
-      const assetValue = a.amount * price;
-      const pTotal = portfolioTotals.get(a.portfolioId) ?? 0;
-      const entry: AssetEntry = {
-        portfolioId: a.portfolioId,
-        assetId: a.assetId,
-        portfolioName: a.portfolioName,
-        amount: a.amount,
-        date: a.date,
-        description: a.description,
-        portfolioPercent: pTotal > 0 ? (assetValue / pTotal) * 100 : 0,
-      };
-      const existing = agg.get(key);
-      if (existing) {
-        existing.amount += a.amount;
-        existing.value += assetValue;
-        existing.entries.push(entry);
-      } else {
-        agg.set(key, {
-          label: a.symbol,
-          value: assetValue,
-          type: a.type,
-          symbol: a.symbol,
-          amount: a.amount,
-          price,
-          entries: [entry],
-        });
-      }
-    }
-    return Array.from(agg.values()).filter((d) => d.value > 0);
-  }, [allAssets, quotes, exchangeRate]);
+    if (!quotes) return [];
+    const assetsById = new Map(portfolios.flatMap((p) => p.assets.map((a) => [a.id, a] as const)));
+    return aggregateChartData(buildValuationRows(portfolios, quotes, exchangeRate), assetsById);
+  }, [portfolios, quotes, exchangeRate]);
 
   const handleChartClick = useCallback((datum: ChartDatum) => {
     if (!onEditAsset) return;
@@ -133,10 +86,12 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
     }));
   }, [chartData, t]);
 
-  if (allAssets.length === 0) return null;
+  if (quoteRequests.length === 0) return null;
 
   return (
     <Paper
+      component="section"
+      aria-labelledby="allocation-heading"
       sx={{
         p: 3,
         mb: 3,
@@ -153,13 +108,15 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
       }}
     >
       <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
-        <Typography variant="h6">
+        <Typography id="allocation-heading" variant="h6" component="h2">
           {t('assetAllocation')}
         </Typography>
-        <Box>
+        <Box role="group" aria-label={t('chartViewLabel')}>
           <IconButton
             size="small"
             onClick={() => setChartMode('pie')}
+            aria-label={t('chartPie')}
+            aria-pressed={chartMode === 'pie'}
             sx={{
               color: chartMode === 'pie' ? 'primary.main' : 'text.secondary',
               bgcolor: chartMode === 'pie' ? 'action.selected' : 'transparent',
@@ -171,6 +128,8 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
           <IconButton
             size="small"
             onClick={() => setChartMode('bar')}
+            aria-label={t('chartBar')}
+            aria-pressed={chartMode === 'bar'}
             sx={{
               color: chartMode === 'bar' ? 'primary.main' : 'text.secondary',
               bgcolor: chartMode === 'bar' ? 'action.selected' : 'transparent',
@@ -185,10 +144,11 @@ export function AllocationChart({ portfolios, onEditAsset }: AllocationChartProp
           const ChartComponent = CHART_VIEWS[chartMode];
           return <ChartComponent data={chartData} currencySymbol={currencySymbol} isDark={isDark} formatDate={formatDate} onAssetClick={handleChartClick} />;
         })()}
-        <Box>
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {legendItems.map((item) => (
-            <Box key={item.type} display="flex" alignItems="center" gap={1} mb={1.5}>
+            <Box component="li" key={item.type} display="flex" alignItems="center" gap={1} mb={1.5}>
               <Box
+                aria-hidden
                 sx={{
                   width: 14,
                   height: 14,

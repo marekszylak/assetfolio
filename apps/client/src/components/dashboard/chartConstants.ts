@@ -1,42 +1,11 @@
 import * as d3 from 'd3';
 import type { AssetType } from '@/store/apiSlice';
 import type { TranslationKey } from '@/i18n/en';
+import { escapeHtml } from '@/lib/escapeHtml';
+import { formatAmount, percentOf } from '@/lib/portfolioValuation';
+import { ASSET_TYPES, TYPE_GRADIENTS, TYPE_LABEL_KEYS } from './assetTypeStyles';
 
-export const TYPE_COLORS: Record<AssetType, string> = {
-  STOCK: '#4682B4',
-  CRYPTO: '#B87333',
-  CASH: '#A8A9AD',
-  METAL: '#D4AF37',
-};
-
-export const TYPE_GRADIENTS: Record<AssetType, { light: string; base: string; dark: string }> = {
-  STOCK:  { light: '#7EB0D5', base: '#4682B4', dark: '#2C5580' },
-  CRYPTO: { light: '#DA9157', base: '#B87333', dark: '#8C5528' },
-  CASH:   { light: '#E8E8EC', base: '#A8A9AD', dark: '#717275' },
-  METAL:  { light: '#F5D76E', base: '#D4AF37', dark: '#B8960B' },
-};
-
-export const TYPE_LABEL_KEYS: Record<AssetType, TranslationKey> = {
-  STOCK: 'assetStock',
-  CRYPTO: 'assetCrypto',
-  CASH: 'assetCash',
-  METAL: 'assetMetal',
-};
-
-export const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  EUR: '\u20AC',
-  PLN: 'z\u0142',
-};
-
-export const TYPE_CHIP_COLORS: Record<AssetType, string> = {
-  STOCK: '#4682B4',
-  CRYPTO: '#B87333',
-  CASH: '#A8A9AD',
-  METAL: '#D4AF37',
-};
-
-export const ASSET_TYPES: AssetType[] = ['STOCK', 'CRYPTO', 'CASH', 'METAL'];
+export * from './assetTypeStyles';
 
 export interface AssetEntry {
   portfolioId: string;
@@ -65,7 +34,8 @@ export function buildTooltipHtml(
   formatDate: (date: string | Date) => string,
   currencySymbol: string,
 ): string {
-  const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : '0.0';
+  // Portfolio names, symbols and descriptions are user input – always escape before `.html()`.
+  const pct = percentOf(d.value, total).toFixed(1);
   const portfolioNames = [...new Set(d.entries.map((e) => e.portfolioName))].join(', ');
   const dates = [...new Set(d.entries.map((e) => formatDate(e.date)))].join(', ');
   const descriptions = d.entries.map((e) => e.description).filter(Boolean) as string[];
@@ -73,19 +43,20 @@ export function buildTooltipHtml(
   const portfolioPercents = d.entries.length === 1
     ? d.entries[0].portfolioPercent.toFixed(1) + '%'
     : d.entries.map((e) => `${e.portfolioName}: ${e.portfolioPercent.toFixed(1)}%`).join(', ');
+  const currency = escapeHtml(currencySymbol);
 
   let html =
-    `<strong>${d.symbol}</strong><br/>` +
+    `<strong>${escapeHtml(d.symbol)}</strong><br/>` +
     `${t('tableType')}: ${t(TYPE_LABEL_KEYS[d.type])}<br/>` +
-    `${t('tablePortfolio')}: ${portfolioNames}<br/>` +
-    `${t('tableDate')}: ${dates}<br/>` +
-    `${t('tableAmount')}: ${d.amount.toFixed(4).replace(/\.?0+$/, '')}<br/>` +
-    `${t('tablePrice')}: ${d.price.toFixed(2)} ${currencySymbol}<br/>` +
-    `${t('tableValue')}: ${d.value.toFixed(2)} ${currencySymbol}<br/>` +
-    `${t('tablePortfolioPercent')}: ${portfolioPercents}<br/>` +
+    `${t('tablePortfolio')}: ${escapeHtml(portfolioNames)}<br/>` +
+    `${t('tableDate')}: ${escapeHtml(dates)}<br/>` +
+    `${t('tableAmount')}: ${formatAmount(d.amount)}<br/>` +
+    `${t('tablePrice')}: ${d.price.toFixed(2)} ${currency}<br/>` +
+    `${t('tableValue')}: ${d.value.toFixed(2)} ${currency}<br/>` +
+    `${t('tablePortfolioPercent')}: ${escapeHtml(portfolioPercents)}<br/>` +
     `${t('tableTotalPercent')}: ${pct}%`;
   if (uniqueDescs.length > 0) {
-    html += `<br/><em style="opacity:0.85">${t('tableDescription')}: ${uniqueDescs.join('; ')}</em>`;
+    html += `<br/><em style="opacity:0.85">${t('tableDescription')}: ${escapeHtml(uniqueDescs.join('; '))}</em>`;
   }
   return html;
 }
@@ -133,10 +104,35 @@ export const TOOLTIP_SX = (isDark: boolean) => ({
   transition: 'opacity 0.15s ease',
 });
 
+/** Accessible name for a single slice / bar, e.g. "AAPL: 500.00 $, 50.0% of total". */
+export function datumAriaLabel(
+  d: ChartDatum,
+  total: number,
+  currencySymbol: string,
+  t: (key: TranslationKey) => string,
+): string {
+  return `${d.symbol} (${t(TYPE_LABEL_KEYS[d.type])}): ${d.value.toFixed(2)} ${currencySymbol}, ${percentOf(d.value, total).toFixed(1)}% ${t('chartOfTotal')}`;
+}
+
+/** Enter / Space on a focused chart element behaves like a click (WCAG 2.1.1). */
+export function isActivationKey(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' || event.key === ' ';
+}
+
+/** Places the tooltip above a focused (keyboard) element instead of the mouse cursor. */
+export function positionTooltipAtElement(
+  tooltipNode: HTMLDivElement | null,
+  tooltip: { style: (name: string, value: string) => unknown },
+  element: Element,
+): void {
+  const rect = element.getBoundingClientRect();
+  positionTooltip(tooltipNode, tooltip, { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 });
+}
+
 export function positionTooltip(
   tooltipNode: HTMLDivElement | null,
   tooltip: { style: (name: string, value: string) => unknown },
-  event: MouseEvent,
+  event: Pick<MouseEvent, 'clientX' | 'clientY'>,
 ): void {
   if (!tooltipNode) return;
   const rect = tooltipNode.getBoundingClientRect();

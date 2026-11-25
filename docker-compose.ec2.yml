@@ -11,6 +11,8 @@ services:
       NODE_ENV: production
       API_PORT: 4000
       DATABASE_URL: ${DATABASE_URL}
+      # Emergency switch only – set to "false" in .env.production to skip RDS certificate verification
+      DB_SSL_REJECT_UNAUTHORIZED: ${DB_SSL_REJECT_UNAUTHORIZED:-true}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -30,6 +32,9 @@ services:
   client:
     image: ${ASSETFOLIO_CLIENT_IMAGE}
     container_name: assetfolio-client
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "3000:3000"
     restart: unless-stopped

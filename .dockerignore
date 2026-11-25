@@ -16,3 +16,10 @@ Thumbs.db
 .idea
 *.pem
 npm-debug.log*
+
+# Test / tooling output
+**/storybook-static
+**/.next-e2e
+**/cypress/screenshots
+**/cypress/videos
+.claude

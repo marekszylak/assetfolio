@@ -1,0 +1,7 @@
+# Reviewed false positives (placeholders in deployment docs, NestJS README badge token).
+# Format: <commit>:<file>:<rule>:<line> – see https://github.com/gitleaks/gitleaks#gitleaksignore
+4182c746bae595b299848c3cc8857c7645e76c46:docs/WDROZENIE.md:generic-api-key:377
+4182c746bae595b299848c3cc8857c7645e76c46:docs/WDROZENIE.md:generic-api-key:2869
+4182c746bae595b299848c3cc8857c7645e76c46:docs/WDROZENIE.md:generic-api-key:2870
+4182c746bae595b299848c3cc8857c7645e76c46:docs/WDROZENIE.md:private-key:1313
+304597cdb03068a0e874345b4b525572c58afe9b:apps/api/README.md:generic-api-key:5

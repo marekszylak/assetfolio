@@ -12,17 +12,13 @@ import {
   PortfolioList,
 } from '@/components/dashboard';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import {
-  Box,
-  Container,
-  Button,
-  CircularProgress,
-  Fade,
-} from '@mui/material';
+import { Box, Container, Button, Fade } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettings, type PanelId } from '@/contexts/SettingsContext';
 import type { Asset } from '@/store/apiSlice';
+import { PageLoader } from '@/components/PageLoader';
+import { MAIN_CONTENT_ID } from '@/components/a11y/SkipLink';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
@@ -72,10 +68,11 @@ export default function DashboardPage() {
   if (isLoading) {
     return (
       <>
+        <title>{t('pageTitleDashboard')}</title>
         <DashboardAppBar />
-        <Box display="flex" justifyContent="center" alignItems="center" minHeight="80vh">
-          <CircularProgress />
-        </Box>
+        <main id={MAIN_CONTENT_ID} tabIndex={-1}>
+          <PageLoader />
+        </main>
       </>
     );
   }
@@ -84,9 +81,16 @@ export default function DashboardPage() {
 
   return (
     <>
+      <title>{t('pageTitleDashboard')}</title>
       <DashboardAppBar />
 
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 6 }}>
+      <Container
+        component="main"
+        id={MAIN_CONTENT_ID}
+        tabIndex={-1}
+        maxWidth="lg"
+        sx={{ mt: 4, mb: 6, outline: 'none' }}
+      >
         <Box display="flex" justifyContent="center" alignItems="center" gap={2} mb={3} flexWrap="wrap">
           {portfolios.length > 0 && (
             <PortfolioFilter

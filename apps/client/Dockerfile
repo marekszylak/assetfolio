@@ -1,4 +1,6 @@
 FROM node:22-alpine AS base
+# Test-only binaries (Cypress) are never needed inside images
+ENV CYPRESS_INSTALL_BINARY=0
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 
 FROM base AS builder
@@ -33,7 +35,9 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
-RUN addgroup --system --gid 1001 nodejs && \
+# The standalone server only needs `node`: drop npm/corepack (and their vulnerable bundled deps)
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
+    addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
 COPY --from=builder /app/apps/client/.next/standalone ./
@@ -44,5 +48,8 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "apps/client/server.js"]

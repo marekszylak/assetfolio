@@ -9,6 +9,9 @@ const pl: TranslationDict = {
   loginSubtitle: 'Zaloguj się przez email',
   loginSubtitleGoogle: 'Zaloguj się przez email lub Google',
   loginRedirecting: 'Przekierowanie...',
+  loginSubtitleLocal: 'Tryb lokalny (deweloperski)',
+  loginLocalNotice: 'AWS Cognito jest wyłączone (AUTH_MODE=local). Korzystasz z jednego konta demo zapisanego w lokalnej bazie danych.',
+  loginLocalButton: 'Kontynuuj jako użytkownik demo',
 
   // Dashboard
   myPortfolios: 'Moje portfele',
@@ -110,6 +113,28 @@ const pl: TranslationDict = {
   assetDeleted: 'Aktywo usunięte',
   accountDeleted: 'Konto usunięte',
   errorOccurred: 'Coś poszło nie tak',
+
+  // Accessibility (screen-reader labels, page titles)
+  pageTitleDashboard: 'Pulpit – AssetFolio',
+  pageTitleLogin: 'Logowanie – AssetFolio',
+  skipToContent: 'Przejdź do treści głównej',
+  loading: 'Ładowanie…',
+  openSettings: 'Otwórz ustawienia',
+  closeSettings: 'Zamknij ustawienia',
+  actionEdit: 'Edytuj',
+  actionDelete: 'Usuń',
+  actionsColumn: 'Akcje',
+  deletePortfolioLabel: 'Usuń portfel',
+  columnSettings: 'Wybierz widoczne kolumny',
+  chartViewLabel: 'Typ wykresu',
+  chartPie: 'Wykres kołowy',
+  chartBar: 'Wykres słupkowy',
+  chartDescription: 'Wykres alokacji aktywów. Użyj klawisza Tab, aby przechodzić między aktywami, i Enter, aby edytować.',
+  chartOfTotal: 'całości',
+  moveUp: 'Przesuń w górę',
+  moveDown: 'Przesuń w dół',
+  assetsTableLabel: 'Wszystkie aktywa',
+  portfolioAssetsTableLabel: 'Aktywa w portfelu',
 };
 
 export default pl;

@@ -86,8 +86,10 @@ export function AssetForm({ form, onChange, onSubmit, disabled, isEditing }: Ass
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, sm: 3 }}>
         <FormControl fullWidth size="small">
-          <InputLabel>{t('typeLabel')}</InputLabel>
+          <InputLabel id="asset-type-label">{t('typeLabel')}</InputLabel>
           <Select
+            labelId="asset-type-label"
+            id="asset-type"
             value={form.type}
             label={t('typeLabel')}
             onChange={(e) => handleTypeChange(e.target.value as AssetType)}
@@ -127,6 +129,7 @@ export function AssetForm({ form, onChange, onSubmit, disabled, isEditing }: Ass
           renderInput={(params) => (
             <TextField
               {...params}
+              required
               label={t('symbolLabel')}
               placeholder={t('symbolPlaceholder')}
               slotProps={{
@@ -148,10 +151,12 @@ export function AssetForm({ form, onChange, onSubmit, disabled, isEditing }: Ass
         <TextField
           size="small"
           type="number"
+          required
           label={t('amountLabel')}
           value={form.amount}
           onChange={(e) => onChange({ ...form, amount: e.target.value })}
           fullWidth
+          slotProps={{ htmlInput: { min: 0, step: 'any', inputMode: 'decimal' } }}
         />
       </Grid>
       <Grid size={{ xs: 6, sm: 2 }}>

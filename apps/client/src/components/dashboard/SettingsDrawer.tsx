@@ -79,22 +79,28 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
 
   return (
     <>
-      <Drawer anchor="right" open={open} onClose={onClose}>
+      <Drawer
+        anchor="right"
+        open={open}
+        onClose={onClose}
+        slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'settings-title' } }}
+      >
         <Box sx={{ width: 320, p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
           <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-            <Typography variant="h6" fontWeight={700}>
+            <Typography id="settings-title" variant="h6" component="h2" fontWeight={700}>
               {t('settings')}
             </Typography>
-            <IconButton onClick={onClose} size="small">
+            <IconButton onClick={onClose} size="small" aria-label={t('closeSettings')}>
               <CloseIcon />
             </IconButton>
           </Box>
 
           {/* Theme */}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography id="settings-theme" variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             {t('theme')}
           </Typography>
           <ToggleButtonGroup
+            aria-labelledby="settings-theme"
             value={themeMode}
             exclusive
             onChange={(_e, val) => val && setThemeMode(val as ThemeMode)}
@@ -108,10 +114,11 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
           </ToggleButtonGroup>
 
           {/* Language */}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography id="settings-language" variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             {t('language')}
           </Typography>
           <ToggleButtonGroup
+            aria-labelledby="settings-language"
             value={language}
             exclusive
             onChange={(_e, val) => val && setLanguage(val as Language)}
@@ -119,16 +126,17 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             size="small"
             sx={{ mb: 3 }}
           >
-            <ToggleButton value="en">ENG</ToggleButton>
-            <ToggleButton value="pl">POL</ToggleButton>
+            <ToggleButton value="en" lang="en" aria-label="ENG – English">ENG</ToggleButton>
+            <ToggleButton value="pl" lang="pl" aria-label="POL – Polski">POL</ToggleButton>
           </ToggleButtonGroup>
 
           {/* Currency */}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography id="settings-currency" variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             {t('currency')}
           </Typography>
           <FormControl fullWidth size="small" sx={{ mb: 3 }}>
             <Select
+              labelId="settings-currency"
               value={currency}
               onChange={(e) => setCurrency(e.target.value as Currency)}
             >
@@ -139,11 +147,12 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
           </FormControl>
 
           {/* Date format */}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography id="settings-date-format" variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             {t('dateFormatLabel')}
           </Typography>
           <FormControl fullWidth size="small" sx={{ mb: 3 }}>
             <Select
+              labelId="settings-date-format"
               value={dateFormat}
               onChange={(e) => setDateFormat(e.target.value as DateFormat)}
             >
@@ -154,10 +163,10 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
           </FormControl>
 
           {/* Panel order */}
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+          <Typography id="settings-panel-order" variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
             {t('panelOrderLabel')}
           </Typography>
-          <List disablePadding sx={{ mb: 3 }}>
+          <List disablePadding sx={{ mb: 3 }} aria-labelledby="settings-panel-order">
             {panelOrder.map((id, idx) => (
               <ListItem
                 key={id}
@@ -174,6 +183,7 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
                       size="small"
                       disabled={idx === 0}
                       onClick={() => movePanel(idx, -1)}
+                      aria-label={`${t('moveUp')}: ${panelLabels[id]}`}
                     >
                       <ArrowUpwardIcon fontSize="small" />
                     </IconButton>
@@ -181,6 +191,7 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
                       size="small"
                       disabled={idx === panelOrder.length - 1}
                       onClick={() => movePanel(idx, 1)}
+                      aria-label={`${t('moveDown')}: ${panelLabels[id]}`}
                     >
                       <ArrowDownwardIcon fontSize="small" />
                     </IconButton>

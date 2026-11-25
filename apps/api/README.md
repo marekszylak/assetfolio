@@ -1,110 +1,103 @@
 # Assetfolio API
 
-NestJS REST API for the Assetfolio portfolio management application.
+NestJS 11 REST API behind the Assetfolio dashboard: portfolios and assets in PostgreSQL (Prisma 7), live prices from four external providers behind a Redis stale-while-revalidate cache, and authentication with AWS Cognito JWTs – or a local demo mode for development without AWS.
 
-## Features
+## Highlights
 
-- **Auth**: JWT validation via AWS Cognito (jwks-rsa)
-- **Users**: Sync Cognito users to PostgreSQL on `GET /auth/me`
-- **Portfolios**: CRUD for user portfolios
-- **Assets**: CRUD with symbol validation and per-type limits
-- **Pricing**: External API integration with Redis-backed caching
-- **Cache**: Redis with stale-while-revalidate pattern and per-provider TTLs
-- **Rate Limiting**: Sliding-window throttler for Finnhub API
-- **Security**: Helmet, CORS, ValidationPipe (whitelist, forbidNonWhitelisted)
-- **Docs**: Swagger UI at `/api/docs`
+- **Authentication** – Cognito ID tokens verified with JWKS (RS256, issuer, audience, `token_use=id`); users are upserted on first request. Global guard, opt-out with `@Public()`.
+- **Local auth mode** – `AUTH_MODE=local` replaces Cognito with a single demo user (`demo@assetfolio.local`) for local development; the API refuses to start that way when `NODE_ENV=production` ([`auth-mode.ts`](src/auth/auth-mode.ts)).
+- **Ownership checks** on every portfolio / asset operation, symbol validation against provider catalogues, per-type asset limits.
+- **Pricing layer** – strategy pattern over Finnhub, CoinGecko, ExchangeRate API and GoldAPI, Redis SWR cache, sliding-window rate limiter, graceful degradation without Redis.
+- **Operational endpoints** – `/health/live` (liveness) and `/health/ready` (503 when PostgreSQL is unreachable; Redis never fails readiness because it is only a cache).
+- **Hardening** – Helmet, strict CORS, `ValidationPipe` with whitelist + `forbidNonWhitelisted`, shutdown hooks, TLS to RDS verified against the AWS CA bundle ([`pool-config.ts`](src/prisma/pool-config.ts)).
+- **Swagger** at `/api/docs`.
 
-## Tech Stack
+## Quick start
 
-- NestJS 11, Prisma + PostgreSQL, Redis (ioredis)
-- Passport JWT + jwks-rsa (Cognito)
-- class-validator, class-transformer
-- @nestjs/swagger
+From the repository root (see the main [README](../../README.md) for the full flow):
 
-## Environment Variables
+```bash
+docker compose up -d                  # PostgreSQL + Redis
+pnpm --filter api db:setup            # migrate + generate client + demo seed
+pnpm --filter api dev                 # http://localhost:4000 (watch mode)
+```
+
+## Environment variables
+
+Read from the root `.env` (see [`.env.example`](../../.env.example)).
 
 | Variable | Description |
-|----------|-------------|
+| --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `API_PORT` | Server port (default: 4000) |
-| `CORS_ORIGIN` | Allowed origin |
-| `REDIS_HOST` | Redis host (default: localhost) |
-| `REDIS_PORT` | Redis port (default: 6379) |
-| `AWS_COGNITO_REGION` | Cognito region |
-| `AWS_COGNITO_USER_POOL_ID` | User Pool ID |
-| `AWS_COGNITO_CLIENT_ID` | App client ID |
-| `FINNHUB_API_KEY` | Finnhub free API key (stocks) |
-| `COINGECKO_API_KEY` | CoinGecko demo API key (crypto) |
-| `GOLDAPI_KEY` | GoldAPI.io free key (metals, optional) |
+| `AUTH_MODE` | `cognito` (default) or `local` (development only) |
+| `AWS_COGNITO_REGION`, `AWS_COGNITO_USER_POOL_ID`, `AWS_COGNITO_CLIENT_ID` | Cognito pool – required when `AUTH_MODE=cognito` |
+| `API_PORT` | Port, default `4000` |
+| `CORS_ORIGIN` | Allowed browser origin, default `http://localhost:3000` |
+| `REDIS_HOST`, `REDIS_PORT` | Redis, default `localhost:6379` |
+| `FINNHUB_API_KEY` | Stocks (free key) |
+| `COINGECKO_API_KEY` | Crypto (free demo key) |
+| `GOLDAPI_KEY` | Metals (optional) |
+| `DB_SSL_CA_PATH` | RDS CA bundle path (preset in the Docker image) |
+| `DB_SSL_REJECT_UNAUTHORIZED` | Emergency switch only – `false` disables RDS certificate verification |
 
 ## Scripts
 
-```bash
-pnpm dev          # Development
-pnpm build        # Build
-pnpm start:prod   # Production
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Start in watch mode |
+| `pnpm build` / `pnpm start:prod` | Compile / run `dist` |
+| `pnpm db:migrate` | `prisma migrate deploy` |
+| `pnpm db:seed` | Idempotent demo data for the local demo user ([`prisma/seed.ts`](prisma/seed.ts)) |
+| `pnpm db:setup` | Migrate, generate the Prisma client and seed |
+| `pnpm test` / `pnpm test:cov` | Unit tests (Jest) / with coverage |
+| `pnpm test:e2e` | HTTP-level tests of the real Nest app ([`test/`](test)) |
+| `pnpm lint` | ESLint + Prettier |
 
-# Database
-pnpm prisma generate
-pnpm prisma db push
-pnpm prisma migrate dev
+## API
 
-# Tests
-pnpm test
-pnpm test:cov
-pnpm test:e2e
-```
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/`, `/health/live` | public | Liveness |
+| GET | `/health/ready` | public | Readiness – checks the database |
+| GET | `/auth/me` | ✔ | Current user |
+| DELETE | `/auth/account` | ✔ | Delete account and all data |
+| GET / POST | `/portfolios` | ✔ | List / create portfolios |
+| GET / PATCH / DELETE | `/portfolios/:id` | ✔ | Read / rename / delete a portfolio |
+| POST | `/portfolios/:id/assets` | ✔ | Add asset (validated symbol, per-type limit) |
+| PATCH / DELETE | `/portfolios/:id/assets/:assetId` | ✔ | Update / delete asset |
+| GET | `/pricing/symbols?type=STOCK&search=AA` | ✔ | Symbol search |
+| POST | `/pricing/quotes` | ✔ | Batch quotes |
+| GET | `/pricing/exchange-rate?from=USD&to=EUR` | ✔ | FX rate |
+| GET | `/pricing/portfolio-value/:portfolioId` | ✔ | Portfolio value in USD |
 
-## API Endpoints
+Full schemas: Swagger UI at http://localhost:4000/api/docs.
 
-### Health (public)
-
-- `GET /` – Health check
-
-### Auth (JWT required)
-
-- `GET /auth/me` – Current user
-- `DELETE /auth/account` – Delete account
-
-### Portfolios (JWT required)
-
-- `GET /portfolios` – List user portfolios
-- `POST /portfolios` – Create portfolio
-- `GET /portfolios/:id` – Get portfolio with assets
-- `PATCH /portfolios/:id` – Update portfolio
-- `DELETE /portfolios/:id` – Delete portfolio
-
-### Assets (JWT required)
-
-- `POST /portfolios/:id/assets` – Add asset (validated symbol + per-type limit)
-- `PATCH /portfolios/:id/assets/:assetId` – Update asset
-- `DELETE /portfolios/:id/assets/:assetId` – Delete asset
-
-### Pricing (JWT required)
-
-- `GET /pricing/symbols?type=STOCK&search=AAPL` – Search available symbols
-- `POST /pricing/quotes` – Batch price quotes
-- `GET /pricing/exchange-rate?from=EUR&to=USD` – Exchange rate
-- `GET /pricing/portfolio-value/:portfolioId` – Total portfolio value in USD
-
-## Architecture
+## Structure
 
 ```
 src/
-├── assets/         # Asset CRUD + validation
-├── auth/           # Cognito JWT strategy, guards, decorators
-├── portfolios/     # Portfolio CRUD
-├── pricing/        # External API providers (strategy pattern)
-│   ├── providers/  # Finnhub, CoinGecko, ExchangeRate, GoldAPI
-│   ├── cache/      # Redis-backed TTL cache with SWR
-│   ├── utils/      # Rate limiter
-│   └── interfaces/ # PriceProvider contract
-├── redis/          # Global Redis module (ioredis)
-├── users/          # User service
-├── prisma/         # Prisma module & service
-├── app.module.ts
-└── main.ts         # Bootstrap + Swagger setup
+├── app.setup.ts       # Helmet, CORS, validation, shutdown hooks (shared by main.ts and e2e tests)
+├── app.controller.ts  # Liveness / readiness
+├── auth/              # Cognito JWT strategy, global guard, local auth mode, decorators
+├── portfolios/        # Portfolio CRUD + ownership checks
+├── assets/            # Asset CRUD, symbol validation, per-type limits
+├── pricing/           # Providers (strategy pattern), SWR cache, rate limiter
+├── prisma/            # PrismaService + pool config (TLS to RDS)
+├── redis/             # Global Redis module with graceful degradation
+└── users/
+prisma/
+├── schema.prisma
+├── migrations/
+└── seed.ts            # Demo data for AUTH_MODE=local
+test/
+├── app.e2e-spec.ts         # Guards, Helmet, CORS, health – infrastructure doubled in memory
+└── local-auth.e2e-spec.ts  # Local auth mode without any Cognito configuration
 ```
+
+## Testing
+
+- **Unit (82 tests)** – services, controllers, pricing providers, SWR cache, rate limiter, health checks, auth mode, TLS pool config.
+- **HTTP e2e (15 tests)** – the real `AppModule` with `configureApp()`; PostgreSQL and Redis are replaced by in-memory doubles so the suite runs in CI without containers.
 
 ## Caching Architecture
 

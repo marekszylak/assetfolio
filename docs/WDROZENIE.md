@@ -3,7 +3,7 @@
 > Kompletny przewodnik krok po kroku: od konteneryzacji Docker po Kubernetes na AWS.
 > Cel: utrzymać koszt na poziomie **0–2 USD/miesiąc** (AWS Free Tier, 12 miesięcy).
 
-**Kolejność wdrożenia aplikacji na serwer (ścieżka liniowa):** fazy **1 → 2 → 3 (RDS) → 4 (GitLab: pierwszy pipeline z buildem obrazów) → 5 (EC2: `pull` / `up`) → 6 (domena i Cloudflare)**. **Faza 7** domyka monitoring (CloudWatch). **Fazy 8–15** to opcjonalne rozszerzenia (S3, Lambda, Kubernetes itd.).
+**Kolejność wdrożenia aplikacji na serwer (ścieżka liniowa):** fazy **1 → 2 → 3 (RDS) → 4 (GitLab: pierwszy pipeline z buildem obrazów) → 5 (EC2: `pull` / `up`) → 6 (domena i Cloudflare)**. **Faza 7** domyka monitoring (CloudWatch i health checki aplikacji). **Fazy 8–15** to opcjonalne rozszerzenia (S3, Lambda, Kubernetes itd.). To samo środowisko AWS można też postawić w **Terraform** — zob. [Infrastruktura jako kod (Terraform)](#infrastruktura-jako-kod-terraform).
 
 ---
 
@@ -18,6 +18,7 @@
 - [Faza 5: EC2 (Serwer aplikacji)](#faza-5-ec2-serwer-aplikacji)
 - [Faza 6: Domena + Cloudflare](#faza-6-domena--cloudflare)
 - [Faza 7: CloudWatch (Monitoring)](#faza-7-cloudwatch-monitoring)
+- [Infrastruktura jako kod (Terraform)](#infrastruktura-jako-kod-terraform)
 - [Faza 8: S3 (Przechowywanie plików)](#faza-8-s3-przechowywanie-plików)
 - [Faza 9: CloudFront (Opcjonalny — dla zasobów S3)](#faza-9-cloudfront-opcjonalny--dla-zasobów-s3)
 - [Faza 10: DynamoDB](#faza-10-dynamodb)
@@ -98,6 +99,8 @@ Projekt posiada już pliki Dockerfile zoptymalizowane pod kątem wieloetapowego 
 
 ```dockerfile
 FROM node:22-alpine AS base
+# Binarka Cypressa (tylko do testów) nigdy nie jest potrzebna w obrazach
+ENV CYPRESS_INSTALL_BINARY=0
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 
 FROM base AS builder
@@ -116,30 +119,52 @@ ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
 RUN pnpm --filter api exec prisma generate
 RUN pnpm --filter api run build
 RUN pnpm --filter api deploy --prod /prod/api
+# (+ krok kopiujący @prisma/client-runtime-utils, którego `pnpm deploy` nie zabiera)
 
 FROM node:22-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    API_PORT=4000 \
+    DB_SSL_CA_PATH=/etc/ssl/certs/rds-global-bundle.pem
 
-COPY --from=builder /prod/api/node_modules ./node_modules
-COPY --from=builder /app/apps/api/dist ./dist
-COPY --from=builder /app/apps/api/prisma ./prisma
-COPY --from=builder /prod/api/package.json ./
+# npm zostaje (zaktualizowany) dla `npx prisma migrate deploy`; corepack jest usuwany
+RUN npm install -g npm@11.21.2 && npm cache clean --force && \
+    rm -rf /usr/local/lib/node_modules/corepack /usr/local/bin/corepack
+
+# Pakiet CA Amazon RDS – API weryfikuje certyfikat TLS bazy
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+
+COPY --from=builder --chown=node:node /prod/api/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/apps/api/dist ./dist
+COPY --from=builder --chown=node:node /app/apps/api/prisma ./prisma
+COPY --from=builder --chown=node:node /app/apps/api/prisma.config.ts ./prisma.config.ts
+COPY --from=builder --chown=node:node /prod/api/package.json ./
+USER node
 
 EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.API_PORT||4000)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["node", "dist/src/main.js"]
 ```
 
+(Wersja skrócona — pełny plik: `apps/api/Dockerfile`.)
+
 Kluczowe elementy:
-- **Etap `base`** — przygotowuje Node.js 22 Alpine z pnpm
+- **Etap `base`** — przygotowuje Node.js 22 Alpine z pnpm; `CYPRESS_INSTALL_BINARY=0` pomija pobieranie binarki Cypressa przy `pnpm install` (potrzebuje jej tylko job e2e w CI)
 - **Etap `builder`** — instaluje zależności, generuje klienta Prisma, buduje API i wyodrębnia produkcyjne zależności (`pnpm deploy --prod`)
-- **Etap `runner`** — kopiuje tylko wyniki budowania i produkcyjne node_modules (obraz ~200 MB zamiast ~1 GB)
+- **Etap `runner`** — kopiuje tylko wyniki budowania, produkcyjne node_modules, `prisma/` i `prisma.config.ts` (Prisma 7 czyta z niego URL bazy dla `migrate deploy`)
 - `DATABASE_URL` w etapie builder to atrapa — Prisma potrzebuje go do `generate`, ale nie łączy się z bazą
+- **Użytkownik nieuprzywilejowany** — kontener działa jako `node` (uid 1000, wbudowany w oficjalny obraz), nie jako root
+- **HEALTHCHECK** — co 30 s odpytuje `/health/live`; `docker ps` pokazuje `healthy`/`unhealthy`, a Compose może na to czekać (`depends_on: condition: service_healthy`, `up --wait`)
+- **Pakiet CA RDS** — wbudowany w `/etc/ssl/certs/rds-global-bundle.pem`, wskazuje na niego `DB_SSL_CA_PATH`; API weryfikuje certyfikat serwera RDS (zob. [3.4](#34-connection-string))
+- **npm zaktualizowany, corepack usunięty** — wersje dołączone do obrazu bazowego mają znane CVE, które zablokowałby skan obrazów w CI (Trivy)
 
 #### Dockerfile klienta (`apps/client/Dockerfile`)
 
 ```dockerfile
 FROM node:22-alpine AS base
+ENV CYPRESS_INSTALL_BINARY=0
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 
 FROM base AS builder
@@ -174,7 +199,9 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
-RUN addgroup --system --gid 1001 nodejs && \
+# Serwer standalone potrzebuje tylko `node`: usuwamy npm/corepack (i ich podatne zależności)
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
+    addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
 COPY --from=builder /app/apps/client/.next/standalone ./
@@ -186,13 +213,17 @@ EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["node", "apps/client/server.js"]
 ```
 
 Kluczowe elementy:
 - **Build args** — zmienne `NEXT_PUBLIC_*` i `AWS_COGNITO_*` muszą być podane w czasie budowania, ponieważ Next.js je wkompilowuje w kod JavaScript
 - **`output: 'standalone'`** — w `next.config.ts` włączony jest tryb standalone, dzięki czemu Next.js generuje samodzielny serwer Node.js (bez potrzeby pełnych node_modules)
-- **Bezpieczeństwo** — kontener uruchamiany jako użytkownik `nextjs` (nie root)
+- **Bezpieczeństwo** — kontener uruchamiany jako użytkownik `nextjs` (nie root); w obrazie runtime **nie ma npm, npx ani corepack** — tylko `node`
+- **HEALTHCHECK** — co 30 s odpytuje publiczną stronę `/login`
 
 ### 1.2 Plik .dockerignore
 
@@ -217,6 +248,13 @@ Thumbs.db
 .idea
 *.pem
 npm-debug.log*
+
+# Test / tooling output
+**/storybook-static
+**/.next-e2e
+**/cypress/screenshots
+**/cypress/videos
+.claude
 ```
 
 Wzorzec `**/` dopasowuje katalogi na dowolnym poziomie zagnieżdżenia. Plik `.env` jest wykluczony, aby przypadkiem nie wkompilować sekretów do obrazu.
@@ -268,6 +306,9 @@ services:
         AWS_COGNITO_CLIENT_ID: ${AWS_COGNITO_CLIENT_ID}
         AWS_COGNITO_DOMAIN: ${AWS_COGNITO_DOMAIN}
     container_name: assetfolio-client
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "3000:3000"
     restart: unless-stopped
@@ -284,7 +325,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -306,6 +347,10 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+
+  pgadmin:
+    image: dpage/pgadmin4
+    # ... (port 5050, zależy od postgres)
 
   migrate:
     build:
@@ -334,9 +379,12 @@ networks:
 ```
 
 Kluczowe elementy:
-- **Healthchecks** — PostgreSQL i Redis mają testy zdrowotności; API uruchomi się dopiero gdy bazy będą gotowe
+- **Healthchecks** — PostgreSQL i Redis mają testy zdrowotności; API uruchomi się dopiero gdy bazy będą gotowe, a klient dopiero gdy API będzie **healthy** (HEALTHCHECK obrazu API na `/health/live`)
 - **Serwis `migrate`** — profil `migrate` oznacza, że nie uruchomi się automatycznie; trzeba go wywołać jawnie
 - **Sieć `app-network`** — wszystkie kontenery komunikują się po wewnętrznej sieci Docker (nazwy serwisów to hosty: `postgres`, `redis`)
+- **Tryb uwierzytelniania** — stos produkcyjny nie ustawia `AUTH_MODE`, więc API działa w domyślnym trybie **`cognito`** (zob. [Tryb uwierzytelniania](#auth-mode-produkcja))
+
+> **Compose do developmentu (`docker-compose.yml`)** działa inaczej: `docker compose up -d` uruchamia **tylko PostgreSQL i Redis** (wszystko, czego potrzebuje `pnpm dev`). pgAdmin (`:5050`), DynamoDB Local (`:8000`) i jego panel (`:8001`) są w profilu `tools`: `docker compose --profile tools up -d`.
 
 ### 1.4 Konfiguracja Next.js (output: 'standalone')
 
@@ -408,8 +456,20 @@ docker compose -f docker-compose.prod.yml ps
 
 Po uruchomieniu:
 - Klient: http://localhost:3000
-- API: http://localhost:4000
-- Health check: http://localhost:4000/
+- API: http://localhost:4000 (Swagger: http://localhost:4000/api/docs)
+- Health check: http://localhost:4000/health/live i http://localhost:4000/health/ready
+
+**Endpointy zdrowia** (publiczne, bez tokena):
+
+| Endpoint | Znaczenie | Zastosowanie |
+| --- | --- | --- |
+| `GET /health/live` | Liveness — proces działa (`/` zwraca to samo) | HEALTHCHECK Dockera, decyzje o restarcie |
+| `GET /health/ready` | Readiness — `200` gdy baza odpowiada, **`503`** gdy nie (w treści także status Redisa `up`/`down`) | Health check load balancera, monitoring uptime, sprawdzenie po wdrożeniu |
+
+`docker compose ps` pokazuje `(healthy)` przy `api` i `client`, gdy ich HEALTHCHECK przechodzi.
+
+<a id="auth-mode-produkcja"></a>
+> **Tryb uwierzytelniania:** API obsługuje `AUTH_MODE=cognito` (domyślny) i `AUTH_MODE=local` (demo-użytkownik jednym kliknięciem, development bez AWS — ustawiony w `.env.example`). **Produkcja musi używać Cognito**: API odmawia startu z `AUTH_MODE=local` przy `NODE_ENV=production` (`apps/api/src/auth/auth-mode.ts`). Nigdy nie wpisuj `AUTH_MODE=local` do `.env.production`. Klient wkompilowuje tryb w czasie builda (`NEXT_PUBLIC_AUTH_MODE` w `next.config.ts`, domyślnie `cognito`); build Dockera nie widzi lokalnego `.env` (wykluczony w `.dockerignore`), więc obrazy budowane lokalnie i w CI używają Cognito.
 
 ### 1.7 Zatrzymywanie i czyszczenie
 
@@ -846,6 +906,28 @@ Przykład:
 postgresql://assetfolio_admin:BardzoSilneHaslo123!@assetfolio-db.xxxxxxxxxxxx.eu-central-1.rds.amazonaws.com:5432/assetfolio?schema=public
 ```
 
+Używaj **standardowego endpointu RDS** (`*.rds.amazonaws.com`), a nie adresu IP ani własnego CNAME: API rozpoznaje RDS po nazwie hosta i tylko wtedy włącza TLS z weryfikacją certyfikatu.
+
+#### TLS do RDS (weryfikacja certyfikatu)
+
+Dla hostów `*.rds.amazonaws.com` API (`apps/api/src/prisma/pool-config.ts`) zawsze łączy się po TLS **i weryfikuje certyfikat serwera** pakietem CA Amazon RDS (wcześniej było `rejectUnauthorized: false`, co pozwalało na atak man-in-the-middle). Parametry w stylu libpq, np. `sslmode=...` w `DATABASE_URL`, API pomija i stosuje własne ustawienia TLS.
+
+| Zmienna | Domyślnie | Znaczenie |
+| --- | --- | --- |
+| `DB_SSL_CA_PATH` | `/etc/ssl/certs/rds-global-bundle.pem` (wbudowany w obraz API) | Pakiet PEM do weryfikacji certyfikatu RDS |
+| `DB_SSL_REJECT_UNAUTHORIZED` | `true` | **Tylko awaryjnie.** `false` zostawia TLS, ale pomija weryfikację |
+
+- **W Dockerze (EC2):** nic nie trzeba robić — pakiet jest w obrazie, a `DB_SSL_CA_PATH` na niego wskazuje.
+- **Lokalne uruchomienie API na RDS** (np. przez tunel SSH lub tymczasowo dopuszczone IP): pobierz pakiet i wskaż go zmienną, inaczej API nie wystartuje (`RDS CA bundle not found`):
+
+  ```bash
+  curl -fsSLo rds-global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+  # w .env
+  DB_SSL_CA_PATH=./rds-global-bundle.pem
+  ```
+
+- **Tylko awaryjnie:** jeśli weryfikacja certyfikatu blokuje produkcję (np. rotacja CA), ustaw `DB_SSL_REJECT_UNAUTHORIZED=false` w `.env.production` (`docker-compose.ec2.yml` przekazuje tę zmienną), wdroż ponownie, usuń przyczynę i **usuń zmienną** — przywraca ryzyko MITM.
+
 ### 3.5 Migracje Prisma na RDS
 
 Migracje uruchamiamy z instancji EC2 (faza 5) lub z lokalnego komputera przez tunel SSH:
@@ -862,8 +944,12 @@ Alternatywnie, bezpośrednio z klientem Prisma:
 ```bash
 export DATABASE_URL="postgresql://assetfolio_admin:BardzoSilneHaslo123!@<RDS_ENDPOINT>:5432/assetfolio?schema=public"
 cd apps/api
-npx prisma migrate deploy
+pnpm db:migrate        # = prisma migrate deploy
 ```
+
+`apps/api/package.json` udostępnia skrypty: `db:migrate` (`prisma migrate deploy`), `db:seed` (idempotentne dane demo z `prisma/seed.ts`) i `db:setup` (migracje + generate + seed). Nie uruchamiaj `db:seed` na produkcji, chyba że chcesz tam mieć dane demo.
+
+Jeśli `migrate deploy` kończy się błędem `P3009` lub „column already exists”, zob. [Prisma: P3009 / „column already exists”](#prisma-p3009--column-already-exists-zmieniona-historia-migracji).
 
 ---
 
@@ -895,144 +981,130 @@ Przejdź do **Settings → CI/CD → Variables** w projekcie GitLab i dodaj:
 | `COINGECKO_API_KEY`       | `twoj-klucz`                                    | Tak       | Tak       |
 | `NEXT_PUBLIC_APP_URL`     | `https://assetfolio.pl`                         | Tak       | Nie       |
 | `NEXT_PUBLIC_API_URL`     | `https://api.assetfolio.pl`                     | Tak       | Nie       |
+| `APP_DIR` *(opcjonalna)*  | `/home/ec2-user/assetfolio`                     | Nie       | Nie       |
+
+Obecny `.gitlab-ci.yml` czyta tylko: `EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL` i `AWS_COGNITO_*` (build args klienta) oraz `APP_DIR`. Wiersze z bazą danych i kluczami API cenowych **nie są** używane przez pipeline — działające kontenery biorą je z `.env.production` na EC2 — więc w GitLabie możesz je pominąć. `APP_DIR` to katalog z repozytorium na serwerze; job domyślnie używa `/home/ubuntu/assetfolio` (host Ubuntu z fazy 5). Nadpisz ją (i ustaw `EC2_USER=ec2-user`) dla hosta Amazon Linux z Terraform ([Infrastruktura jako kod](#infrastruktura-jako-kod-terraform)). Zmienne chronione (Protected) są dostępne tylko na chronionych gałęziach — `master` jest chroniony domyślnie.
+
+Logowanie do rejestru używa wbudowanych `CI_REGISTRY_USER` / `CI_REGISTRY_PASSWORD` — nie tworzysz ich sam.
 
 Na EC2 w `.env.production` pola `ASSETFOLIO_API_IMAGE` i `ASSETFOLIO_CLIENT_IMAGE` muszą wskazywać **ten sam** projekt w GitLab Container Registry, co zmienna `CI_REGISTRY_IMAGE` w pipeline (np. `registry.gitlab.com/grupa/projekt/api:latest`).
 
 ### 4.3 Plik `.gitlab-ci.yml`
 
-Utwórz plik w katalogu głównym projektu:
+Pipeline jest w pliku `.gitlab-ci.yml` w katalogu głównym repozytorium (~300 linii — czytaj go tam; poniżej fragmenty istotne dla wdrożenia). Ma cztery etapy: **test → build → scan → deploy**.
 
 ```yaml
-stages:
-  - test
-  - build
-  - deploy
+stages: [test, build, scan, deploy]
 
 variables:
-  DOCKER_TLS_CERTDIR: ""
   API_IMAGE: $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHORT_SHA
   CLIENT_IMAGE: $CI_REGISTRY_IMAGE/client:$CI_COMMIT_SHORT_SHA
-  API_IMAGE_LATEST: $CI_REGISTRY_IMAGE/api:latest
-  CLIENT_IMAGE_LATEST: $CI_REGISTRY_IMAGE/client:latest
+  CYPRESS_INSTALL_BINARY: "0"     # binarki Cypressa potrzebuje tylko job e2e
+  # przypięte obrazy narzędzi: TERRAFORM_IMAGE, CHECKOV_IMAGE, GITLEAKS_IMAGE, SEMGREP_IMAGE, TRIVY_IMAGE, PLAYWRIGHT_IMAGE
 
-# ─── STAGE: TEST ────────────────────────────────────────
-test:lint:
-  stage: test
-  image: node:22-alpine
-  cache:
-    key: pnpm-$CI_COMMIT_REF_SLUG
-    paths:
-      - .pnpm-store
-  before_script:
-    - corepack enable && corepack prepare pnpm@9.0.0 --activate
-    - pnpm config set store-dir .pnpm-store
-    - pnpm install --frozen-lockfile
-  script:
-    - pnpm lint
-  only:
-    - master
-    - merge_requests
+# Pipeline startuje TYLKO dla merge requestów i dla master
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "master"
 
-test:api:
-  stage: test
-  image: node:22-alpine
-  cache:
-    key: pnpm-$CI_COMMIT_REF_SLUG
-    paths:
-      - .pnpm-store
-  before_script:
-    - corepack enable && corepack prepare pnpm@9.0.0 --activate
-    - pnpm config set store-dir .pnpm-store
-    - pnpm install --frozen-lockfile
-    - cd apps/api && npx prisma generate
-  script:
-    - pnpm --filter api test
-  only:
-    - master
-    - merge_requests
-
-# ─── STAGE: BUILD ───────────────────────────────────────
-build:api:
+build:api:                         # tylko master; build:client analogicznie (+ build args NEXT_PUBLIC_* / Cognito)
   stage: build
   image: docker:27
-  services:
-    - docker:27-dind
+  services: [docker:27-dind]
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - docker build -f apps/api/Dockerfile -t $API_IMAGE -t $API_IMAGE_LATEST .
     - docker push $API_IMAGE
     - docker push $API_IMAGE_LATEST
-  only:
-    - master
 
-build:client:
-  stage: build
-  image: docker:27
-  services:
-    - docker:27-dind
-  before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-  script:
-    - |
-      docker build -f apps/client/Dockerfile \
-        --build-arg NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
-        --build-arg NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
-        --build-arg AWS_COGNITO_REGION=$AWS_COGNITO_REGION \
-        --build-arg AWS_COGNITO_USER_POOL_ID=$AWS_COGNITO_USER_POOL_ID \
-        --build-arg AWS_COGNITO_CLIENT_ID=$AWS_COGNITO_CLIENT_ID \
-        --build-arg AWS_COGNITO_DOMAIN=$AWS_COGNITO_DOMAIN \
-        -t $CLIENT_IMAGE -t $CLIENT_IMAGE_LATEST .
-    - docker push $CLIENT_IMAGE
-    - docker push $CLIENT_IMAGE_LATEST
-  only:
-    - master
-
-# ─── STAGE: DEPLOY ──────────────────────────────────────
 deploy:production:
+  variables:
+    APP_DIR: /home/ubuntu/assetfolio   # hosty z Terraform (AL2023): /home/ec2-user/assetfolio
   stage: deploy
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache openssh-client bash
-    - eval $(ssh-agent -s)
-    - echo "$EC2_SSH_KEY" | tr -d '\r' | ssh-add -
-    - mkdir -p ~/.ssh
-    - ssh-keyscan -H $EC2_HOST >> ~/.ssh/known_hosts
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      when: manual
   script:
     # Heredoc bez cudzysłowu przy EOF — zmienne CI muszą rozwinąć się na runnerze, nie na EC2
     - |
       ssh -o StrictHostKeyChecking=no "$EC2_USER@$EC2_HOST" bash -s << EOF
       set -e
-      cd /home/ubuntu/assetfolio
+      cd "$APP_DIR"
       git pull origin master
-      docker login -u gitlab-ci-token -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      echo "$CI_REGISTRY_PASSWORD" | docker login -u gitlab-ci-token --password-stdin "$CI_REGISTRY"
       docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
-      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+      docker compose -f docker-compose.ec2.yml --env-file .env.production up -d --wait
       docker image prune -f
       EOF
-  only:
-    - master
-  when: manual
-  environment:
-    name: production
-    url: https://assetfolio.pl
 ```
+
+`environment.url` joba (w prawdziwym pliku) wskazuje domenę projektu — zmień ją na swoją. Logowanie do rejestru używa `--password-stdin`, więc token nie jest przekazywany jako argument wiersza poleceń.
+
+**Joby:**
+
+| Etap | Job | Kiedy | Co robi |
+| --- | --- | --- | --- |
+| test | `test:lint` | MR + master | `pnpm lint`, sprawdzanie typów klienta (aplikacja + Cypress) |
+| test | `test:api` | MR + master | Testy jednostkowe API z pokryciem + testy e2e HTTP (`test:e2e`) |
+| test | `test:client` | MR + master | Testy komponentów Jest + jest-axe, raport pokrycia Cobertura |
+| test | `test:e2e` | MR + master | Cypress (obraz `cypress/included`) na buildzie produkcyjnym klienta; API zastąpione `cy.intercept` |
+| test | `test:storybook-a11y` | MR + master | Vitest w obrazie Playwright: renderuje każdą story Storybooka, błąd przy naruszeniach axe WCAG A/AA |
+| test | `security:secrets` | MR + master | Gitleaks po **całej historii gita** (`GIT_DEPTH: 0`); przejrzane fałszywe alarmy w `.gitleaksignore` |
+| test | `security:sast` | MR + master | Semgrep (reguły TypeScript, Node, React, Next.js, JWT, Dockerfile), błąd od poziomu **WARNING** |
+| test | `security:dependencies` | MR + master | Trivy (system plików): **naprawialne HIGH/CRITICAL** CVE w lockfile + błędy konfiguracji Dockerfile/compose |
+| test | `infra:validate`, `infra:checkov` | MR + master, **tylko przy zmianach w `infra/**`** | `terraform fmt -check` + `validate`; skan polityk Checkov |
+| build | `build:storybook` | MR + master | Statyczny Storybook (artefakt dla `pages`) |
+| build | `build:api`, `build:client` | master | Budowa obrazów, push `:<short-sha>` i `:latest` do GitLab Container Registry |
+| scan | `security:images` | master | Trivy na **wypchniętych** obrazach (naprawialne HIGH/CRITICAL) — błąd **blokuje deploy** |
+| deploy | `pages` | master | Publikuje Storybook na GitLab Pages |
+| deploy | `deploy:production` | master, **ręcznie** | SSH na EC2 → `git pull` → `pull api client` → `up -d --wait` → `image prune` |
 
 ### 4.4 Jak działa pipeline
 
-**Gałąź:** W `.gitlab-ci.yml` joby **build** i **deploy** są ograniczone do **`master`** (testy dodatkowo na merge requestach). Przy **Run pipeline** wybierz **`master`**, jeśli nie masz gałęzi `main`.
+**Gałąź:** Pipeline uruchamia się **tylko dla merge requestów i `master`** (`workflow:rules`). Sam push na `develop` (ani inną gałąź) **nie** startuje pipeline'u — otwórz merge request, żeby dostać testy i skany bezpieczeństwa. Joby **build**, **scan** i **deploy** działają tylko na `master`. Przy **Run pipeline** wybierz **`master`**, jeśli nie masz gałęzi `main`.
 
-1. **test** — uruchamia linter i testy API równolegle
-2. **build** — buduje obrazy Docker i pushuje je do GitLab Container Registry
-3. **deploy** — (`when: manual`) — po kliknięciu: SSH na EC2, `git pull`, `docker login` do rejestru GitLaba, **`docker compose pull`** dla `api` i `client`, **`up -d`** (bez budowania na serwerze), `docker image prune`
+1. **test** — na każdym MR i pushu na `master`: lint, testy jednostkowe/e2e/a11y oraz bramki bezpieczeństwa (Gitleaks, Semgrep, Trivy fs; Terraform przy zmianach w `infra/`). Każdy błąd zatrzymuje pipeline
+2. **build** — buduje obrazy Docker i pushuje je do GitLab Container Registry (tylko master)
+3. **scan** — Trivy skanuje właśnie wypchnięte obrazy; naprawialne HIGH/CRITICAL CVE blokują deploy
+4. **deploy** — `pages` publikuje Storybook; `deploy:production` (`when: manual`) — po kliknięciu: SSH na EC2, `cd $APP_DIR`, `git pull`, `docker login` do rejestru GitLaba, **`docker compose pull`** dla `api` i `client`, **`up -d --wait`** (bez budowania na serwerze), `docker image prune`. `--wait` sprawia, że job kończy się błędem, jeśli kontenery nie staną się **healthy** (HEALTHCHECK Dockera)
 
-Aby uruchomić deploy, w GitLab przejdź do **CI/CD → Pipelines** i kliknij przycisk „Play" przy etapie `deploy`.
+Aby uruchomić deploy, w GitLab przejdź do **CI/CD → Pipelines** i kliknij przycisk „Play" przy jobie `deploy:production`. Potem sprawdź `https://api.assetfolio.pl/health/ready` (powinno zwrócić `200` z `"database":"up"`).
+
+> Darmowe 400 minut CI/CD miesięcznie: pełny pipeline (Cypress, Playwright, skany, buildy dind) jest znacznie cięższy niż sam lint i testy — pilnuj zużycia albo podłącz własny runner.
+
+#### Skanowanie bezpieczeństwa — odtworzenie lokalnie
+
+Joby bezpieczeństwa używają przypiętych obrazów (wersje w bloku `variables:` w `.gitlab-ci.yml`). Aby odtworzyć błąd przed pushem, uruchom z katalogu głównego repo (bash; trzymaj tagi zgodne z plikiem CI):
+
+```bash
+# Sekrety w całej historii gita (uwzględnia .gitleaksignore)
+docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.30.1 git . --redact --no-banner
+
+# SAST (błąd od WARNING)
+docker run --rm -e SEMGREP_SEND_METRICS=off -v "$PWD:/src" -w /src semgrep/semgrep:1.184.0 \
+  semgrep scan --config p/typescript --config p/nodejsscan --config p/react --config p/nextjs \
+  --config p/jwt --config p/dockerfile --severity WARNING --severity ERROR --error
+
+# Zależności + konfiguracja Dockerfile/compose
+docker run --rm -v "$PWD:/src" -w /src aquasec/trivy:0.76.1 \
+  fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --skip-dirs infra --exit-code 1 .
+
+# Lokalnie zbudowany obraz (jak w security:images)
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.1 \
+  image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 assetfolio-api
+```
+
+Fałszywy alarm Gitleaks dopisuj do `.gitleaksignore` (odcisk `<commit>:<plik>:<reguła>:<linia>`) dopiero po weryfikacji — nigdy nie commituj prawdziwych sekretów; w dokumentacji trzymaj placeholdery.
 
 ---
 
 ## Faza 5: EC2 (Serwer aplikacji)
 
 Jak w `DEPLOYMENT.md` używamy **Ubuntu Server 24.04 LTS** (Canonical, AMI oficjalna). To samo `t2.micro` kosztuje tyle samo co Amazon Linux; Ubuntu ma najszerszą bazę tutoriali Dockera i DevOps.
+
+> Alternatywa w Terraform ([Infrastruktura jako kod](#infrastruktura-jako-kod-terraform)) tworzy host **Amazon Linux 2023**: użytkownik `ec2-user`, katalog `/home/ec2-user/assetfolio`, Docker instalowany przez user data. W takim przypadku ustaw w GitLabie `EC2_USER=ec2-user` i `APP_DIR=/home/ec2-user/assetfolio`.
 
 ### 5.1 Tworzenie pary kluczy SSH
 
@@ -1180,8 +1252,13 @@ GOLDAPI_KEY=twoj-klucz-goldapi
 # Obrazy z GitLab Container Registry (ścieżka = Twój projekt na GitLabie)
 ASSETFOLIO_API_IMAGE=registry.gitlab.com/twoj-uzytkownik/assetfolio/api:latest
 ASSETFOLIO_CLIENT_IMAGE=registry.gitlab.com/twoj-uzytkownik/assetfolio/client:latest
+
+# NIE ustawiaj AUTH_MODE=local – produkcja zawsze używa Cognito (API odrzuca tryb local)
+# Tylko awaryjnie, usuń po incydencie: DB_SSL_REJECT_UNAUTHORIZED=false
 EOF
 ```
+
+`DATABASE_URL` musi używać standardowego endpointu `*.rds.amazonaws.com`, żeby API weryfikowało certyfikat RDS (zob. [3.4](#34-connection-string)); pakiet CA jest już w obrazie API.
 
 > **Ważne:** W produkcji na EC2 baza danych to **RDS**, więc nie potrzebujemy kontenera PostgreSQL. Natomiast Redis uruchamiamy jako kontener — nie ma darmowego tieru ElastiCache.
 
@@ -1189,7 +1266,7 @@ EOF
 
 ### 5.7 Docker Compose na EC2 (obrazy z rejestru)
 
-W repozytorium jest plik `docker-compose.ec2.yml`: serwisy **api** i **client** używają obrazów ze zmiennych `ASSETFOLIO_API_IMAGE` i `ASSETFOLIO_CLIENT_IMAGE` (wartości ustawiasz w `.env.production`). Redis nadal jest jedynym „budowanym” przez Compose obrazem publicznym (`redis:7-alpine`).
+W repozytorium jest plik `docker-compose.ec2.yml`: serwisy **api** i **client** używają obrazów ze zmiennych `ASSETFOLIO_API_IMAGE` i `ASSETFOLIO_CLIENT_IMAGE` (wartości ustawiasz w `.env.production`). Redis to publiczny obraz `redis:7-alpine`. Klient czeka, aż API będzie **healthy**, a `DB_SSL_REJECT_UNAUTHORIZED` (domyślnie `true`) to awaryjny wyłącznik weryfikacji certyfikatu RDS (zob. [3.4](#34-connection-string)).
 
 ```yaml
 services:
@@ -1202,6 +1279,8 @@ services:
       NODE_ENV: production
       API_PORT: 4000
       DATABASE_URL: ${DATABASE_URL}
+      # Tylko awaryjnie – "false" w .env.production pomija weryfikację certyfikatu RDS
+      DB_SSL_REJECT_UNAUTHORIZED: ${DB_SSL_REJECT_UNAUTHORIZED:-true}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -1221,6 +1300,9 @@ services:
   client:
     image: ${ASSETFOLIO_CLIENT_IMAGE}
     container_name: assetfolio-client
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "3000:3000"
     restart: unless-stopped
@@ -1267,7 +1349,7 @@ cd /home/ubuntu/assetfolio
 
 # Pobranie obrazów z rejestru i start (bez --build)
 docker compose -f docker-compose.ec2.yml --env-file .env.production pull
-docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+docker compose -f docker-compose.ec2.yml --env-file .env.production up -d --wait
 
 # Status i logi (bez --env-file Compose nie widzi ASSETFOLIO_* i zgłasza błąd „neither an image nor a build”)
 docker compose -f docker-compose.ec2.yml --env-file .env.production ps
@@ -1284,9 +1366,12 @@ docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
 Sprawdź, czy wszystko działa:
 
 ```bash
-curl http://localhost:4000     # API health check
-curl http://localhost:3000     # Klient Next.js
+curl -fsS http://localhost:4000/health/live    # API: liveness
+curl -fsS http://localhost:4000/health/ready   # API: readiness (503 = brak połączenia z bazą)
+curl -fsS http://localhost:3000/login          # Klient Next.js
 ```
+
+`--wait` czeka, aż wszystkie kontenery będą **healthy** (inaczej kończy się błędem); klient startuje dopiero, gdy API jest healthy. Compose nie ustawia `AUTH_MODE`, więc API działa w domyślnym trybie `cognito`. Jeśli kontener API jest `unhealthy` lub się restartuje, sprawdź `docker logs assetfolio-api` — np. brak pakietu CA RDS (`RDS CA bundle not found`) zatrzymuje go przy starcie, a `/health/ready` zwraca `503`, dopóki baza jest nieosiągalna.
 
 ---
 
@@ -1463,7 +1548,7 @@ Obrazy **klienta** muszą być przebudowane w **GitLab CI** (zmienione `NEXT_PUB
 cd /home/ubuntu/assetfolio
 docker login registry.gitlab.com   # jeśli sesja wygasła
 docker compose -f docker-compose.ec2.yml --env-file .env.production pull client api
-docker compose -f docker-compose.ec2.yml --env-file .env.production up -d
+docker compose -f docker-compose.ec2.yml --env-file .env.production up -d --wait
 sudo systemctl restart nginx
 ```
 
@@ -1590,6 +1675,45 @@ aws cloudwatch put-dashboard \
 ```
 
 Dashboard będzie widoczny w konsoli AWS: **CloudWatch → Dashboards → assetfolio-main**.
+
+### 7.4 Health checki aplikacji
+
+Metryki EC2/RDS w CloudWatch nie mówią, czy **aplikacja** odpowiada. Do tego służą endpointy zdrowia API:
+
+- **Monitoring uptime** (dowolny zewnętrzny monitor HTTP, np. darmowy plan usługi uptime): sprawdzaj `https://api.assetfolio.pl/health/ready` i alarmuj przy kodzie innym niż `200`. Endpoint zwraca **`503`**, gdy API nie może połączyć się z bazą, więc wyłapuje problemy z RDS/TLS/siecią, których `/` ani `/health/live` nie pokażą. Dla klienta dodaj `https://assetfolio.pl/login`.
+- **Load balancer / orkiestrator** (jeśli kiedyś dodasz ALB lub Kubernetes): health check target group / readiness probe → `/health/ready`; liveness probe → `/health/live`.
+- **Na serwerze:** `docker compose -f docker-compose.ec2.yml --env-file .env.production ps` pokazuje stan HEALTHCHECK; `restart: unless-stopped` restartuje kontenery, które się zakończyły.
+
+> Docker nie restartuje kontenera tylko dlatego, że jest `unhealthy` — jedynie go oznacza. O awarii dowiesz się z alertu na `/health/ready`.
+
+---
+
+## Infrastruktura jako kod (Terraform)
+
+Fazy 2, 3, 5 i 7 budują infrastrukturę ręcznie przez AWS CLI — dobre do nauki. Repozytorium zawiera też definicję **Terraform** tego samego środowiska w [`infra/terraform`](../infra/terraform/README.md) (sposób użycia — w jego README). **Nie** zastępuje to kroków z tego poradnika; to alternatywa dla powtarzalnych środowisk staging/produkcja.
+
+| Moduł | Tworzy |
+| --- | --- |
+| `network` | VPC, 2 podsieci publiczne + 2 prywatne, Internet Gateway, tablice routingu (podsieci prywatne bez trasy do internetu) |
+| `app-host` | Host EC2 **Amazon Linux 2023**, Elastic IP, security group, rola IAM; **tylko IMDSv2**, szyfrowany gp3, **SSM Session Manager**; user data instaluje Docker + Compose i tworzy `/home/ec2-user/assetfolio` |
+| `database` | RDS **PostgreSQL 16** w podsieciach prywatnych, hasło generowane i trzymane w **Secrets Manager**, `rds.force_ssl`, backupy |
+| `cognito` | User pool, domena Hosted UI, klient SPA (bez sekretu), opcjonalnie Google IdP |
+| `monitoring` | Temat SNS + alarmy CloudWatch (status check / CPU EC2, CPU / wolne miejsce RDS) |
+
+```bash
+cd infra/terraform
+terraform init -backend-config=backend/staging.s3.tfbackend   # zdalny stan w S3, zob. README
+terraform plan  -var-file=envs/staging.tfvars -out=staging.tfplan
+terraform apply staging.tfplan
+terraform output app_public_ip      # → rekord A w Cloudflare
+terraform output -raw db_endpoint   # → host w DATABASE_URL
+```
+
+Różnice względem ścieżki ręcznej, ważne przy wdrożeniu:
+- Użytkownik hosta to **`ec2-user`** → ustaw w GitLabie `EC2_USER=ec2-user` i `APP_DIR=/home/ec2-user/assetfolio` (job `deploy:production` domyślnie używa ścieżki z Ubuntu).
+- SSH jest **domyślnie zamknięte** (`ssh_allowed_cidrs = []`) i nie jest podpinana para kluczy EC2; dostęp administracyjny przez `aws ssm start-session --target <app_instance_id>`. Job deploy oparty na SSH wymaga więc otwarcia `ssh_allowed_cidrs` dla runnera i dodania klucza publicznego CI do `~ec2-user/.ssh/authorized_keys`.
+- `DATABASE_URL` składasz z `db_endpoint` i hasła z sekretu `db_master_user_secret_arn` (rola instancji może czytać tylko ten sekret). Weryfikacja TLS działa jak w [3.4](#34-connection-string).
+- Zmiany w `infra/**` uruchamiają w CI joby `infra:validate` i `infra:checkov`.
 
 ---
 
@@ -2910,13 +3034,13 @@ spec:
               cpu: "500m"
           readinessProbe:
             httpGet:
-              path: /
+              path: /health/ready
               port: 4000
             initialDelaySeconds: 10
             periodSeconds: 5
           livenessProbe:
             httpGet:
-              path: /
+              path: /health/live
               port: 4000
             initialDelaySeconds: 30
             periodSeconds: 10
@@ -3255,7 +3379,12 @@ docker exec -it assetfolio-api sh
 
 # Sprawdź zmienne środowiskowe
 docker exec assetfolio-api env | grep DATABASE
+
+# Historia HEALTHCHECK (status + wyniki ostatnich prób)
+docker inspect --format '{{json .State.Health}}' assetfolio-api
 ```
+
+Kontener `client` zostaje w stanie `Created`, dopóki `api` nie jest healthy (`depends_on: condition: service_healthy`) — najpierw napraw API.
 
 **Częsty problem:** `Error: P1001: Can't reach database server`
 - Sprawdź czy PostgreSQL/RDS jest uruchomiony
@@ -3332,6 +3461,52 @@ npx prisma migrate reset
 
 npx prisma generate
 ```
+
+### Prisma: P3009 / „column already exists” (zmieniona historia migracji)
+
+**Problem:** `prisma migrate deploy` kończy się błędem `P3009` (zapisana nieudana migracja) albo `column "..." already exists`. Typowa przyczyna: baza powstała ze **starszej historii migracji, której migracje później przemianowano/scalono** — schemat jest już poprawny, ale `_prisma_migrations` nie zna aktualnych nazw, więc Prisma próbuje zastosować je ponownie.
+
+**Rozwiązanie** (w `apps/api` z `DATABASE_URL` wskazującym na tę bazę albo w kontenerze API na EC2):
+
+```bash
+# 1. Potwierdź, że baza zgadza się ze schematem – MUSI wypisać pustą migrację
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script
+
+# 2. Tylko jeśli jest pusta: wyczyść nieudany wpis i oznacz migrację jako zastosowaną
+npx prisma migrate resolve --rolled-back <nazwa-migracji>
+npx prisma migrate resolve --applied <nazwa-migracji>
+
+# 3. Weryfikacja
+npx prisma migrate status
+```
+
+`<nazwa-migracji>` to nazwa katalogu w `apps/api/prisma/migrations/` (np. `20260402120000_cognito_sub_portfolio_asset`). Krok 2 powtórz dla każdej migracji, która już jest w schemacie. Jeśli krok 1 wypisze SQL, **nie** oznaczaj niczego jako zastosowanego — schemat naprawdę się różni; najpierw przejrzyj ten SQL. Na EC2:
+
+```bash
+docker compose -f docker-compose.ec2.yml --env-file .env.production run --rm \
+  api sh -c "npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script"
+```
+
+### RDS: błędy weryfikacji certyfikatu
+
+**Problem:** API kończy działanie przy starcie z `RDS CA bundle not found at "..."` albo połączenie zrywa błąd TLS, np. `self-signed certificate in certificate chain` / `unable to get local issuer certificate`.
+
+**Rozwiązanie:**
+- W Dockerze pakiet jest w `/etc/ssl/certs/rds-global-bundle.pem` — upewnij się, że działa aktualny obraz API (`pull`) i nie nadpisujesz `DB_SSL_CA_PATH`.
+- Lokalnie na RDS: pobierz `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` i ustaw na niego `DB_SSL_CA_PATH`.
+- Używaj standardowego endpointu `*.rds.amazonaws.com` w `DATABASE_URL` (własny CNAME lub IP nie pasuje do certyfikatu i nie jest rozpoznawany jako RDS).
+- **Tylko awaryjnie:** `DB_SSL_REJECT_UNAUTHORIZED=false` w `.env.production` + `up -d --wait`. Usuń zaraz po naprawieniu przyczyny.
+
+### API nie startuje: `AUTH_MODE=local is not allowed`
+
+API uruchomiono z `AUTH_MODE=local` i `NODE_ENV=production`. Tryb local (demo-użytkownik, bez Cognito) służy tylko do developmentu — usuń `AUTH_MODE` (domyślnie `cognito`) ze środowiska produkcyjnego.
+
+### CI: brak pipeline'u po pushu / błąd joba deploy
+
+- **Brak pipeline'u po `git push` na `develop`** — to oczekiwane: `workflow:rules` dopuszczają tylko pipeline'y merge requestów i `master`. Otwórz merge request.
+- **Pada job `security:*`** — odtwórz go lokalnie poleceniami z [4.4](#44-jak-działa-pipeline), napraw znalezisko (aktualizacja zależności/obrazu bazowego, usunięcie sekretu i jego rotacja), zamiast wyłączać job.
+- **`deploy:production` pada na `up -d --wait`** — któryś kontener nie stał się healthy. Na EC2: `docker compose -f docker-compose.ec2.yml --env-file .env.production ps`, `docker logs assetfolio-api`, `curl -i http://localhost:4000/health/ready`.
+- **`cd: ... No such file or directory`** — `APP_DIR` nie zgadza się z katalogiem na serwerze (Ubuntu: `/home/ubuntu/assetfolio`, Terraform/AL2023: `/home/ec2-user/assetfolio`).
 
 ### Next.js: Zmienne NEXT_PUBLIC_* nie działają
 

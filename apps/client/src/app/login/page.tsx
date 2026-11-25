@@ -11,6 +11,8 @@ import {
   ToggleButton,
   Stack,
   useTheme,
+  Alert,
+  Button,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -22,6 +24,8 @@ import { keyframes } from '@emotion/react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings, type Language, type ThemeMode } from '@/contexts/SettingsContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { MAIN_CONTENT_ID } from '@/components/a11y/SkipLink';
+import { IS_LOCAL_AUTH, LOCAL_DEMO_EMAIL } from '@/lib/authMode';
 import goldVault from '@/assets/gold_vault.jpg';
 import silverVault from '@/assets/silver_vault.jpg';
 
@@ -40,10 +44,29 @@ function RedirectAfterLogin() {
   }, [router, refresh]);
 
   return (
-    <Box sx={{ py: 4, textAlign: 'center' }}>
-      <CircularProgress />
+    <Box sx={{ py: 4, textAlign: 'center' }} role="status">
+      <CircularProgress aria-hidden />
       <Typography sx={{ mt: 2 }} color="text.secondary">{t('loginRedirecting')}</Typography>
     </Box>
+  );
+}
+
+/** Local auth mode: one-click demo session instead of the Cognito Authenticator. */
+function LocalSignIn() {
+  const { signInLocal } = useAuth();
+  const { t } = useTranslation();
+  return (
+    <Stack spacing={2} alignItems="center">
+      <Alert severity="info" sx={{ textAlign: 'left' }}>
+        {t('loginLocalNotice')}
+      </Alert>
+      <Button variant="contained" size="large" onClick={signInLocal}>
+        {t('loginLocalButton')}
+      </Button>
+      <Typography variant="caption" color="text.secondary">
+        {LOCAL_DEMO_EMAIL}
+      </Typography>
+    </Stack>
   );
 }
 
@@ -72,6 +95,7 @@ export default function LoginPage() {
         position: 'relative',
       }}
     >
+      <title>{t('pageTitleLogin')}</title>
       <Stack
         direction="row"
         spacing={1}
@@ -83,6 +107,7 @@ export default function LoginPage() {
         }}
       >
         <ToggleButtonGroup
+          aria-label={t('language')}
           value={language}
           exclusive
           onChange={(_e, val) => val && setLanguage(val as Language)}
@@ -92,11 +117,12 @@ export default function LoginPage() {
             '& .MuiToggleButton-root': { px: 1.5, py: 0.5, fontSize: '0.8rem', fontWeight: 600 },
           }}
         >
-          <ToggleButton value="en">EN</ToggleButton>
-          <ToggleButton value="pl">PL</ToggleButton>
+          <ToggleButton value="en" lang="en" aria-label="EN – English">EN</ToggleButton>
+          <ToggleButton value="pl" lang="pl" aria-label="PL – Polski">PL</ToggleButton>
         </ToggleButtonGroup>
 
         <ToggleButtonGroup
+          aria-label={t('theme')}
           value={themeMode}
           exclusive
           onChange={(_e, val) => val && setThemeMode(val as ThemeMode)}
@@ -106,19 +132,19 @@ export default function LoginPage() {
             '& .MuiToggleButton-root': { px: 1, py: 0.5 },
           }}
         >
-          <ToggleButton value="system" aria-label="system">
+          <ToggleButton value="system" aria-label={t('themeSystem')}>
             <SettingsBrightnessIcon fontSize="small" />
           </ToggleButton>
-          <ToggleButton value="light" aria-label="light">
+          <ToggleButton value="light" aria-label={t('themeLight')}>
             <LightModeIcon fontSize="small" />
           </ToggleButton>
-          <ToggleButton value="dark" aria-label="dark">
+          <ToggleButton value="dark" aria-label={t('themeDark')}>
             <DarkModeIcon fontSize="small" />
           </ToggleButton>
         </ToggleButtonGroup>
       </Stack>
 
-      <Container>
+      <Container component="main" id={MAIN_CONTENT_ID} tabIndex={-1} sx={{ outline: 'none' }}>
         <Paper
           sx={{
             p: { xs: 3, sm: 5 },
@@ -152,14 +178,19 @@ export default function LoginPage() {
               animation: `${fadeInOutIn} 7s ease-in-out`,
             }}
           >
-            <Typography variant="h4" gutterBottom color="primary" fontWeight={700}>
+            <Typography variant="h4" component="h1" gutterBottom color="primary" fontWeight={700}>
               {t('loginWelcome')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              {process.env.NEXT_PUBLIC_AWS_COGNITO_DOMAIN
-                ? t('loginSubtitleGoogle')
-                : t('loginSubtitle')}
+              {IS_LOCAL_AUTH
+                ? t('loginSubtitleLocal')
+                : process.env.NEXT_PUBLIC_AWS_COGNITO_DOMAIN
+                  ? t('loginSubtitleGoogle')
+                  : t('loginSubtitle')}
             </Typography>
+            {IS_LOCAL_AUTH ? (
+              <LocalSignIn />
+            ) : (
             <Box
               sx={{
                 '--amplify-colors-background-primary': isDark ? 'rgba(20,20,20,0.97)' : 'rgba(255,255,255,0.95)',
@@ -232,6 +263,7 @@ export default function LoginPage() {
                 <RedirectAfterLogin />
               </Authenticator>
             </Box>
+            )}
           </Box>
         </Paper>
       </Container>
