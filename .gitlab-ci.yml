@@ -98,7 +98,10 @@ test:client:
 test:e2e:
   extends: .node
   stage: test
-  image: cypress/included:15.21.1
+  image:
+    name: cypress/included:15.21.1
+    # The image's entrypoint is `cypress run`; clear it so the job script runs in a shell
+    entrypoint: [""]
   variables:
     # Binary is preinstalled in the image
     CYPRESS_INSTALL_BINARY: "0"
