@@ -150,6 +150,8 @@ security:sast:
   image: $SEMGREP_IMAGE
   variables:
     SEMGREP_SEND_METRICS: "off"
+    # The image expects code mounted at /src; on GitLab runners the checkout lives in CI_PROJECT_DIR
+    SEMGREP_SRC_DIRECTORY: $CI_PROJECT_DIR
   script:
     - >
       semgrep scan
