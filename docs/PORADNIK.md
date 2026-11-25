@@ -23,6 +23,9 @@
    - 4.11 [Walidacja: class-validator + class-transformer](#411-walidacja-class-validator--class-transformer)
    - 4.12 [Bezpieczeństwo: Helmet + CORS](#412-bezpieczeństwo-helmet--cors)
    - 4.13 [Docker i Docker Compose](#413-docker-i-docker-compose)
+   - 4.14 [Narzędzia testowe: Jest, Testing Library, Cypress, Storybook + Vitest](#414-narzędzia-testowe-jest-testing-library-cypress-storybook--vitest)
+   - 4.15 [CI/CD: GitLab CI i bramki bezpieczeństwa](#415-cicd-gitlab-ci-i-bramki-bezpieczeństwa)
+   - 4.16 [Infrastruktura jako kod: Terraform](#416-infrastruktura-jako-kod-terraform)
 5. [Backend — szczegółowy opis](#5-backend--szczegółowy-opis)
    - 5.1 [Punkt wejścia: main.ts](#51-punkt-wejścia-maints)
    - 5.2 [Moduł główny: AppModule](#52-moduł-główny-appmodule)
@@ -33,6 +36,7 @@
    - 5.7 [Moduł aktywów: AssetsModule](#57-moduł-aktywów-assetsmodule)
    - 5.8 [Moduł cenowy: PricingModule](#58-moduł-cenowy-pricingmodule)
    - 5.9 [Moduł użytkowników: UsersModule](#59-moduł-użytkowników-usersmodule)
+   - 5.10 [Health checki: liveness i readiness](#510-health-checki-liveness-i-readiness)
 6. [Baza danych — Prisma i PostgreSQL](#6-baza-danych--prisma-i-postgresql)
    - 6.1 [Schemat bazy danych](#61-schemat-bazy-danych)
    - 6.2 [Jak dodać nową tabelę](#62-jak-dodać-nową-tabelę)
@@ -50,6 +54,8 @@
    - 8.7 [Konteksty (Settings, Notification, Auth)](#87-konteksty-settings-notification-auth)
    - 8.8 [Internacjonalizacja (i18n)](#88-internacjonalizacja-i18n)
    - 8.9 [Motywy (theming)](#89-motywy-theming)
+   - 8.10 [Czysta logika widoku (src/lib)](#810-czysta-logika-widoku-srclib)
+   - 8.11 [Dostępność (WCAG 2.2 AA)](#811-dostępność-wcag-22-aa)
 9. [Jak dodawać nowe funkcjonalności](#9-jak-dodawać-nowe-funkcjonalności)
    - 9.1 [Nowy endpoint w backendzie](#91-nowy-endpoint-w-backendzie)
    - 9.2 [Nowa podstrona na frontendzie](#92-nowa-podstrona-na-frontendzie)
@@ -69,7 +75,7 @@
 
 **Assetfolio** to aplikacja webowa do zarządzania portfelami inwestycyjnymi. Użytkownik może:
 
-- **Zarejestrować się / zalogować** przez AWS Cognito (email + hasło lub Google OAuth)
+- **Zarejestrować się / zalogować** przez AWS Cognito (email + hasło lub Google OAuth) — albo, przy lokalnym developmencie (`AUTH_MODE=local`), jednym kliknięciem jako użytkownik demo, bez żadnego konta AWS
 - **Tworzyć portfele** (np. "Oszczędności", "Konto IKE", "Ryzykowne")
 - **Dodawać aktywa** do portfeli — 4 typy:
   - **STOCK** — akcje (dane z Finnhub)
@@ -80,6 +86,7 @@
 - **Widzieć alokację portfela** na wykresach kołowych i słupkowych (D3.js)
 - **Edytować i usuwać** portfele i aktywa
 - **Zmieniać ustawienia** — motyw (jasny/ciemny/systemowy), język (PL/EN), walutę wyświetlania, format daty, kolejność paneli
+- **Korzystać z aplikacji wyłącznie klawiaturą i czytnikiem ekranu** — UI celuje w WCAG 2.2 AA (zob. [8.11](#811-dostępność-wcag-22-aa))
 
 ---
 
@@ -90,12 +97,13 @@
 │                      Przeglądarka                       │
 │                                                         │
 │  Next.js 16 + React 19 + MUI + Redux (RTK Query)       │
-│  AWS Amplify (Cognito auth)                             │
+│  AWS Amplify (Cognito auth) — pomijany w trybie local   │
 │                                                         │
 │  http://localhost:3000                                  │
 └────────────────┬────────────────────────────────────────┘
                  │  HTTP (REST API)
                  │  Authorization: Bearer <JWT id_token>
+                 │  (tryb local: Bearer local-dev-token)
                  ▼
 ┌─────────────────────────────────────────────────────────┐
 │                     NestJS API                          │
@@ -107,6 +115,7 @@
 │                                                         │
 │  http://localhost:4000                                  │
 │  Swagger: http://localhost:4000/api/docs                │
+│  Health:  /health/live, /health/ready                   │
 └──────────┬───────────┬───────────┬──────────────────────┘
            │           │           │
            ▼           ▼           ▼
@@ -121,7 +130,7 @@
 
 1. Przeglądarka → Next.js renderuje stronę → React wywołuje `useGetPortfoliosQuery()`
 2. RTK Query wysyła `GET /portfolios` z tokenem JWT w nagłówku
-3. NestJS: `JwtAuthGuard` sprawdza token w AWS Cognito (JWKS)
+3. NestJS: `JwtAuthGuard` sprawdza token w AWS Cognito (JWKS) — albo, przy `AUTH_MODE=local`, tylko porównuje go ze stałym tokenem lokalnym i przypisuje żądanie do użytkownika demo (zob. [5.3](#53-moduł-autentykacji-authmodule))
 4. `PortfoliosController.findAll()` → `PortfoliosService.findAll()` → Prisma → PostgreSQL
 5. Odpowiedź wraca do frontendu → Redux zapisuje dane → React re-renderuje komponenty
 
@@ -134,13 +143,20 @@ assetfolio/                        ← Root monorepo
 ├── apps/
 │   ├── api/                       ← Backend (NestJS)
 │   │   ├── prisma/
-│   │   │   └── schema.prisma      ← Definicja tabel bazy danych
+│   │   │   ├── schema.prisma      ← Definicja tabel bazy danych
+│   │   │   ├── migrations/        ← Migracje SQL (aplikowane przez `prisma migrate deploy`)
+│   │   │   └── seed.ts            ← Idempotentne dane demo dla trybu local
+│   │   ├── prisma.config.ts       ← Konfiguracja Prisma 7 (schemat, ścieżka migracji, DATABASE_URL)
+│   │   ├── test/                  ← Testy e2e HTTP (app.e2e-spec.ts, local-auth.e2e-spec.ts)
+│   │   ├── Dockerfile             ← Obraz produkcyjny (non-root, HEALTHCHECK, bundle CA RDS)
 │   │   ├── src/
-│   │   │   ├── main.ts            ← Punkt wejścia (bootstrap)
+│   │   │   ├── main.ts            ← Punkt wejścia (bootstrap + Swagger)
+│   │   │   ├── app.setup.ts       ← Wspólna konfiguracja HTTP: helmet, CORS, ValidationPipe, shutdown hooks
 │   │   │   ├── app.module.ts      ← Główny moduł NestJS
-│   │   │   ├── app.controller.ts  ← Health check endpoint
-│   │   │   ├── app.service.ts     ← Logika health check
-│   │   │   ├── auth/              ← Autentykacja (Cognito JWT)
+│   │   │   ├── app.controller.ts  ← Endpointy health (/, /health/live, /health/ready)
+│   │   │   ├── app.service.ts     ← Logika liveness / readiness
+│   │   │   ├── auth/              ← Autentykacja (Cognito JWT lub tryb local)
+│   │   │   │   ├── auth-mode.ts   ← Wybór AUTH_MODE, token lokalny, użytkownik demo
 │   │   │   │   ├── auth.module.ts
 │   │   │   │   ├── auth.service.ts
 │   │   │   │   ├── auth.controller.ts
@@ -153,7 +169,8 @@ assetfolio/                        ← Root monorepo
 │   │   │   │       └── current-user.decorator.ts
 │   │   │   ├── prisma/            ← Moduł bazy danych
 │   │   │   │   ├── prisma.module.ts
-│   │   │   │   └── prisma.service.ts
+│   │   │   │   ├── prisma.service.ts
+│   │   │   │   └── pool-config.ts ← Konfiguracja puli pg, weryfikacja TLS dla Amazon RDS
 │   │   │   ├── redis/             ← Moduł cache Redis
 │   │   │   │   ├── redis.module.ts
 │   │   │   │   └── redis.service.ts
@@ -201,17 +218,26 @@ assetfolio/                        ← Root monorepo
 │   │   └── nest-cli.json
 │   │
 │   └── client/                    ← Frontend (Next.js)
+│       ├── .storybook/            ← Konfiguracja Storybook 10 (main.ts, preview.tsx)
+│       ├── cypress/               ← Cypress E2E (e2e/*.cy.ts, support/apiMock.ts, support/auth.ts)
+│       ├── .env.e2e               ← Fałszywa, niesekretna konfiguracja tylko dla buildów E2E
+│       ├── Dockerfile             ← Obraz produkcyjny (standalone Next.js, HEALTHCHECK)
+│       ├── jest.config.ts         ← Testy jednostkowe / komponentów (jsdom)
+│       ├── vitest.config.ts       ← Stories Storybooka jako testy w przeglądarce (Playwright + axe)
 │       ├── src/
 │       │   ├── app/
-│       │   │   ├── layout.tsx     ← Root layout (providery)
+│       │   │   ├── layout.tsx     ← Root layout (providery, skip link, synchronizacja <html lang>)
 │       │   │   ├── page.tsx       ← Dashboard (strona główna)
 │       │   │   ├── globals.css    ← Globalne style CSS
 │       │   │   └── login/
-│       │   │       └── page.tsx   ← Strona logowania
+│       │   │       └── page.tsx   ← Strona logowania (Cognito Authenticator lub logowanie demo)
 │       │   ├── components/
-│       │   │   ├── AppThemeProvider.tsx  ← Motyw MUI (light/dark)
+│       │   │   ├── AppThemeProvider.tsx  ← Nakłada motyw MUI, globalny CSS focusu / reduced motion
 │       │   │   ├── AuthGuard.tsx        ← Ochrona tras
-│       │   │   ├── ConfirmDialog.tsx    ← Dialog potwierdzenia
+│       │   │   ├── ConfirmDialog.tsx    ← Dialog potwierdzenia (role="alertdialog")
+│       │   │   ├── PageLoader.tsx       ← Wskaźnik ładowania
+│       │   │   ├── a11y/                ← SkipLink.tsx, HtmlLang.tsx
+│       │   │   ├── *.stories.tsx        ← Stories Storybooka leżą obok komponentów
 │       │   │   └── dashboard/           ← Komponenty dashboardu
 │       │   │       ├── AllocationChart.tsx
 │       │   │       ├── AssetForm.tsx
@@ -226,10 +252,12 @@ assetfolio/                        ← Root monorepo
 │       │   │       ├── PortfolioFilter.tsx
 │       │   │       ├── PortfolioList.tsx
 │       │   │       ├── SettingsDrawer.tsx
-│       │   │       ├── chartConstants.ts
+│       │   │       ├── assetTypeStyles.ts  ← Kolory / etykiety typów aktywów bez d3
+│       │   │       ├── chartConstants.ts   ← Helpery d3: tooltipy, gradienty, aria-label
+│       │   │       ├── __tests__/          ← Testy Jest komponentów dashboardu
 │       │   │       └── index.ts         ← Barrel export
 │       │   ├── contexts/
-│       │   │   ├── AuthContext.tsx       ← Stan autentykacji
+│       │   │   ├── AuthContext.tsx       ← Stan autentykacji (Cognito lub sesja lokalna)
 │       │   │   ├── SettingsContext.tsx   ← Ustawienia użytkownika
 │       │   │   └── NotificationContext.tsx ← Snackbar/notyfikacje
 │       │   ├── hooks/
@@ -239,11 +267,21 @@ assetfolio/                        ← Root monorepo
 │       │   │   ├── en.ts               ← Tłumaczenia angielskie
 │       │   │   └── pl.ts               ← Tłumaczenia polskie
 │       │   ├── lib/
-│       │   │   └── auth-config.ts      ← Konfiguracja AWS Amplify
+│       │   │   ├── auth-config.ts      ← Konfiguracja AWS Amplify (pomijana w trybie local)
+│       │   │   ├── authMode.ts         ← IS_LOCAL_AUTH, token lokalny, flaga sesji lokalnej
+│       │   │   ├── portfolioValuation.ts ← Czysta logika wyceny (ceny, wartości, procenty)
+│       │   │   ├── chartData.ts        ← Czysta agregacja wierszy wyceny do danych wykresu
+│       │   │   ├── escapeHtml.ts       ← Escapowanie HTML dla tooltipów D3 (XSS)
+│       │   │   ├── motion.ts           ← Helpery prefers-reduced-motion
+│       │   │   └── a11y.ts             ← Styl visuallyHidden
+│       │   ├── theme/
+│       │   │   └── createAppTheme.ts   ← Fabryka motywu MUI (jasny / ciemny)
 │       │   ├── store/
 │       │   │   ├── store.ts            ← Redux store
 │       │   │   ├── apiSlice.ts         ← RTK Query — endpointy API
 │       │   │   └── StoreProvider.tsx   ← Provider Redux
+│       │   ├── stories/                ← Strona wprowadzenia Storybooka + wspólne fixture'y stories
+│       │   ├── test/                   ← Helpery Jest (render z providerami, fixture'y)
 │       │   ├── assets/                 ← Obrazki (tła, vault)
 │       │   └── constants/
 │       │       └── assetTypes.ts       ← Stałe typów aktywów
@@ -252,17 +290,25 @@ assetfolio/                        ← Root monorepo
 │       └── tsconfig.json
 │
 ├── packages/
-│   ├── eslint-config/             ← Współdzielona konfiguracja ESLint
-│   └── typescript-config/         ← Współdzielone tsconfig'i
+│   ├── eslint-config/             ← @repo/eslint-config — preset dla przyszłych współdzielonych pakietów (aplikacje go nie używają)
+│   └── typescript-config/         ← @repo/typescript-config — preset dla przyszłych współdzielonych pakietów (aplikacje go nie używają)
+│
+├── infra/
+│   └── terraform/                 ← Infrastruktura AWS (VPC, EC2, RDS, Cognito, monitoring)
 │
 ├── docker/
-│   └── dynamodb/                  ← Dane lokalne DynamoDB (bind mount)
+│   └── dynamodb/                  ← Dane lokalne DynamoDB (bind mount, tylko profil `tools`)
 │
 ├── docs/
 │   ├── PORADNIK.md                ← Ten plik!
-│   └── GUIDE.md                   ← English version
+│   ├── GUIDE.md                   ← English version
+│   └── DEPLOYMENT.md / WDROZENIE.md ← Wdrożenie produkcyjne (EN / PL)
 │
-├── docker-compose.yml             ← Definicja kontenerów Docker
+├── docker-compose.yml             ← Serwisy do lokalnego developmentu (PostgreSQL + Redis; narzędzia za profilem)
+├── docker-compose.ec2.yml         ← Produkcja na EC2 (gotowe obrazy z registry)
+├── docker-compose.prod.yml        ← Samodzielny stack produkcyjny budowany ze źródeł
+├── .gitlab-ci.yml                 ← Pipeline CI/CD (testy, skany bezpieczeństwa, build, deploy)
+├── .gitleaksignore                ← Zweryfikowane false positive'y Gitleaks
 ├── turbo.json                     ← Konfiguracja Turborepo
 ├── pnpm-workspace.yaml            ← Definicja workspace'ów pnpm
 ├── package.json                   ← Root package.json (skrypty monorepo)
@@ -277,6 +323,8 @@ assetfolio/                        ← Root monorepo
 ### 4.1 Monorepo: Turborepo + pnpm
 
 **Co to jest monorepo?** — Jedno repozytorium Git zawierające wiele powiązanych projektów (tu: `apps/api`, `apps/client`, `packages/*`). Zamiast mieć osobne repozytoria dla backendu i frontu, mamy wszystko w jednym miejscu.
+
+`packages/eslint-config` (`@repo/eslint-config`) i `packages/typescript-config` (`@repo/typescript-config`) to presety zachowane dla przyszłych współdzielonych pakietów; obecnie żadna aplikacja od nich nie zależy — `apps/api` i `apps/client` mają własne `eslint.config.mjs` i `tsconfig.json`.
 
 **Turborepo** (`turbo.json`) — narzędzie do zarządzania monorepo. Jego główne zadania:
 - Uruchamia skrypty we wszystkich pakietach jednocześnie (`pnpm dev` uruchamia API i Client równolegle)
@@ -306,7 +354,7 @@ pnpm --filter api add ioredis
 
 ### 4.2 Backend: NestJS
 
-**NestJS** to framework do budowania serwerowych aplikacji Node.js. Inspirowany Angular'em, używa:
+**NestJS** (wersja 11, `@nestjs/core` `^11.2.9`) to framework do budowania serwerowych aplikacji Node.js. Inspirowany Angular'em, używa:
 
 - **Modułów** (`@Module`) — grupują powiązany kod (kontrolery, serwisy)
 - **Kontrolerów** (`@Controller`) — obsługują żądania HTTP (endpointy)
@@ -376,9 +424,9 @@ export class PortfoliosModule {}
 
 ### 4.3 Baza danych: Prisma + PostgreSQL
 
-**PostgreSQL** — relacyjna baza danych SQL. Uruchamiana w Dockerze.
+**PostgreSQL** — relacyjna baza danych SQL (wersja 16). Lokalnie działa w Dockerze; w produkcyjnej konfiguracji EC2 (`docker-compose.ec2.yml`) jest to Amazon RDS (zob. [4.16](#416-infrastruktura-jako-kod-terraform)).
 
-**Prisma** — ORM (Object-Relational Mapping) dla Node.js. Zamiast pisać surowe SQL, piszesz:
+**Prisma** (wersja 7, `^7.10.1`, z adapterem sterownika `@prisma/adapter-pg`) — ORM (Object-Relational Mapping) dla Node.js. Zamiast pisać surowe SQL, piszesz:
 
 ```typescript
 // Zamiast: SELECT * FROM "Portfolio" WHERE "userId" = '...'
@@ -413,7 +461,9 @@ model Portfolio {
 }
 ```
 
-**`PrismaService`** — opakowuje klienta Prisma w serwis NestJS:
+Projekt używa **Prisma 7**: wygenerowany klient trafia do `src/generated/prisma` (w `.gitignore`, tworzony przez `prisma generate`), a CLI czyta URL bazy i ścieżkę migracji z `apps/api/prisma.config.ts`, a nie ze `schema.prisma`.
+
+**`PrismaService`** — opakowuje klienta Prisma w serwis NestJS (uproszczone):
 
 ```typescript
 // src/prisma/prisma.service.ts
@@ -421,8 +471,12 @@ model Portfolio {
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor(config: ConfigService) {
     const connectionString = config.get<string>('DATABASE_URL');
-    const pool = new Pool({ connectionString });
-    const adapter = new PrismaPg(pool);
+    if (!connectionString) throw new Error('DATABASE_URL is not set');
+    const poolConfig = buildPoolConfig(connectionString, {   // ← TLS dla Amazon RDS, zob. 5.4
+      caPath: config.get<string>('DB_SSL_CA_PATH'),
+      rejectUnauthorized: config.get<string>('DB_SSL_REJECT_UNAUTHORIZED'),
+    });
+    const adapter = new PrismaPg(new Pool(poolConfig));
     super({ adapter });         // ← Używa driver'a pg przez adapter
   }
 
@@ -483,8 +537,13 @@ await redis.del('finnhub:quote:AAPL');                             // Usunięcie
 - `cognito-jwt.strategy.ts` — jak weryfikować token
 - `jwt-auth.guard.ts` — guard globalny (każdy endpoint wymaga JWT, chyba że ma `@Public()`)
 - `current-user.decorator.ts` — dekorator `@CurrentUser()` wyciągający dane zalogowanego usera
+- `auth-mode.ts` — wybiera tryb autentykacji na podstawie `AUTH_MODE`
+
+**Tryb local (`AUTH_MODE=local`)** — do developmentu bez konta AWS. Cognito i Amplify nie są wtedy w ogóle używane: klient wysyła stały token `local-dev-token`, a API przypisuje każde żądanie z tym tokenem do jednego użytkownika demo (`demo@assetfolio.local`). API odmawia startu w tym trybie, gdy `NODE_ENV=production`. Szczegóły: [5.3](#53-moduł-autentykacji-authmodule) (API) i [8.3](#83-autentykacja-po-stronie-frontu) (klient).
 
 ### 4.6 Frontend: Next.js 16 + React 19
+
+Wersje w `apps/client/package.json`: Next.js `16.4.5`, React `19.2.3`. Next.js buduje z `output: 'standalone'` (używane przez obraz Dockera).
 
 **React** — biblioteka do budowania interfejsów użytkownika z komponentów.
 
@@ -502,7 +561,7 @@ src/app/layout.tsx       →  Layout opakowujący wszystkie strony
 
 ### 4.7 UI: Material UI (MUI)
 
-**MUI** — biblioteka komponentów React (Google Material Design). Zamiast pisać HTML/CSS od zera:
+**MUI 7** (`@mui/material` `^7.3.7`) — biblioteka komponentów React (Google Material Design). Zamiast pisać HTML/CSS od zera:
 
 ```tsx
 // Zamiast <button class="btn btn-primary">...
@@ -536,9 +595,10 @@ src/app/layout.tsx       →  Layout opakowujący wszystkie strony
 // store/apiSlice.ts — definiujesz endpointy
 export const apiSlice = createApi({
   baseQuery: fetchBaseQuery({
-    baseUrl: 'http://localhost:4000',
+    baseUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
     prepareHeaders: async (headers) => {
       // Automatycznie dodaje token JWT do każdego żądania
+      // (w trybie local: zamiast niego stały token lokalny — zob. 8.4)
       const session = await fetchAuthSession();
       const token = session.tokens?.idToken?.toString();
       if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -634,6 +694,14 @@ useEffect(() => {
 }, [data]);
 ```
 
+**Co prawdziwe komponenty wykresów dodają do tego szkicu:**
+
+- **Przygotowanie danych nie siedzi w komponentach** — `AllocationChart` wywołuje czyste funkcje `buildValuationRows()` (`src/lib/portfolioValuation.ts`) i `aggregateChartData()` (`src/lib/chartData.ts`), testowane jednostkowo bez D3 i bez DOM (zob. [8.10](#810-czysta-logika-widoku-srclib)).
+- **Ochrona przed XSS w tooltipach** — tooltipy są renderowane przez `.html()` z D3, a nazwy portfeli, symbole i opisy to dane wprowadzane przez użytkownika. `buildTooltipHtml()` w `chartConstants.ts` przepuszcza każdą taką wartość przez `escapeHtml()` (`src/lib/escapeHtml.ts`).
+- **Obsługa klawiatury i czytnika ekranu** — każdy wycinek / słupek dostaje `tabindex="0"`, `role="button"` i `aria-label` budowany przez `datumAriaLabel()` (symbol, typ, wartość, udział w całości). Focus pokazuje tooltip obok elementu; Enter / Spacja (`isActivationKey()`) wywołują tę samą akcję co kliknięcie (otwarcie aktywa do edycji). Czysto dekoracyjne części SVG (osie, siatka, etykieta środka) mają `aria-hidden`.
+- **Ograniczony ruch** — czasy przejść idą przez `motionDuration()` (`src/lib/motion.ts`), które zwraca `0`, gdy system prosi o ograniczenie animacji.
+- **Podział bundla** — `assetTypeStyles.ts` zawiera kolory i etykiety typów aktywów bez zależności od d3, więc komponenty niebędące wykresami (tabele, karty) importują je bez wciągania `d3` do swojego bundla; `chartConstants.ts` re-eksportuje je razem z helperami d3.
+
 ### 4.10 Dokumentacja API: Swagger
 
 **Swagger** (OpenAPI) — automatycznie generuje interaktywną dokumentację API. Dostępna pod `http://localhost:4000/api/docs`.
@@ -689,7 +757,7 @@ export class CreateAssetDto {
 }
 ```
 
-**ValidationPipe** w `main.ts` włącza walidację globalnie:
+**ValidationPipe** w `configureApp()` (`src/app.setup.ts`, wywoływane z `main.ts`) włącza walidację globalnie:
 
 ```typescript
 app.useGlobalPipes(
@@ -701,6 +769,8 @@ app.useGlobalPipes(
 ```
 
 ### 4.12 Bezpieczeństwo: Helmet + CORS
+
+Oba są konfigurowane w `configureApp()` w `src/app.setup.ts`. Funkcja jest współdzielona przez `main.ts` i testy e2e HTTP (`apps/api/test/*.e2e-spec.ts`), więc testy sprawdzają dokładnie te same nagłówki, CORS i reguły walidacji co działający serwer. Wywołuje też `app.enableShutdownHooks()`, dzięki czemu połączenia Prisma i Redis są czysto zamykane przy `SIGTERM` (`docker stop`, redeploy).
 
 **Helmet** — middleware dodający nagłówki bezpieczeństwa HTTP (np. `X-Content-Type-Options`, `Strict-Transport-Security`). Jedna linia kodu:
 
@@ -722,34 +792,100 @@ app.enableCors({
 
 **Docker** — uruchamia aplikacje w izolowanych kontenerach.
 
-**Docker Compose** (`docker-compose.yml`) — definiuje i uruchamia wiele kontenerów jednocześnie. W projekcie:
+**Docker Compose** (`docker-compose.yml`) — definiuje i uruchamia wiele kontenerów jednocześnie. Przy lokalnym developmencie domyślnie startują tylko dwa serwisy, których API faktycznie potrzebuje; panele administracyjne i DynamoDB Local są za profilem Compose `tools`:
 
-| Serwis | Obraz | Port | Opis |
-|--------|-------|------|------|
-| `postgres` | `postgres:16-alpine` | 5432 | Główna baza SQL |
-| `pgadmin` | `dpage/pgadmin4` | 5050 | Panel admina PostgreSQL |
-| `redis` | `redis:7-alpine` | 6379 | Cache z AOF persistence |
-| `dynamodb-local` | `amazon/dynamodb-local` | 8000 | Baza NoSQL (do przyszłych feature'ów) |
-| `dynamodb-admin` | `aaronshaf/dynamodb-admin` | 8001 | Panel admina DynamoDB |
+| Serwis | Obraz | Port | Uruchamiany przez | Opis |
+|--------|-------|------|-------------------|------|
+| `postgres` | `postgres:16-alpine` | 5432 | domyślnie | Główna baza SQL (healthcheck `pg_isready`) |
+| `redis` | `redis:7-alpine` | 6379 | domyślnie | Cache: persystencja AOF, `maxmemory 128mb`, `allkeys-lru` (healthcheck `redis-cli ping`) |
+| `pgadmin` | `dpage/pgadmin4` | 5050 | `--profile tools` | Panel admina PostgreSQL (czeka na zdrowy `postgres`) |
+| `dynamodb-local` | `amazon/dynamodb-local` | 8000 | `--profile tools` | Baza NoSQL (kod aplikacji jeszcze jej nie używa) |
+| `dynamodb-admin` | `aaronshaf/dynamodb-admin` | 8001 | `--profile tools` | Panel admina DynamoDB |
 
 ```bash
-# Uruchom wszystkie kontenery w tle
-docker-compose up -d
+# Uruchom PostgreSQL + Redis w tle (wszystko, czego potrzebuje aplikacja)
+docker compose up -d
 
-# Sprawdź status
-docker-compose ps
+# Dodatkowo uruchom pgAdmin, DynamoDB Local i jego panel
+docker compose --profile tools up -d
+
+# Sprawdź status (wraz z health)
+docker compose ps
 
 # Zatrzymaj
-docker-compose down
+docker compose down
 
 # Zatrzymaj i usuń dane (volumes)
-docker-compose down -v
+docker compose down -v
 ```
+
+> Komendy używają Compose v2 (`docker compose`). Stary binarny `docker-compose` przyjmuje te same argumenty.
 
 **Volumes** — trwałe przechowywanie danych:
 - `postgres_data` — dane PostgreSQL (named volume, zarządzany przez Docker)
 - `redis_data` — dane Redis (AOF, przetrwają restart)
-- `./docker/dynamodb` — dane DynamoDB (bind mount, na dysku w folderze projektu)
+- `./docker/dynamodb` — dane DynamoDB (bind mount, na dysku w folderze projektu; tylko profil `tools`)
+
+**Obrazy produkcyjne** (`apps/api/Dockerfile`, `apps/client/Dockerfile`) — wieloetapowe buildy na `node:22-alpine`:
+
+| | Obraz API | Obraz klienta |
+|---|-----------|---------------|
+| Build | `pnpm install --frozen-lockfile`, `prisma generate`, `nest build`, `pnpm deploy --prod` | `next build` z `output: 'standalone'`; wartości `NEXT_PUBLIC_*` / Cognito jako build args |
+| Użytkownik w runtime | `node` (non-root, pliki `chown` na niego) | `nextjs` (uid 1001, non-root) |
+| HEALTHCHECK | `GET /health/live` przez `node -e "fetch(...)"` | `GET /login` przez `node -e "fetch(...)"` |
+| Hardening | corepack usunięty, npm zaktualizowany (zostaje dla `npx prisma migrate deploy`); bundle CA Amazon RDS w `/etc/ssl/certs/rds-global-bundle.pem` (`DB_SSL_CA_PATH`) | npm, npx i corepack usunięte — serwer standalone potrzebuje tylko `node` |
+
+Produkcyjne pliki Compose (`docker-compose.ec2.yml`, `docker-compose.prod.yml`) używają `depends_on: condition: service_healthy`, więc `client` startuje dopiero, gdy `api` zgłosi stan healthy, a `api` dopiero po swoich zależnościach (Redis; w `docker-compose.prod.yml` także PostgreSQL). Kroki wdrożenia: `docs/DEPLOYMENT.md` (EN) / `docs/WDROZENIE.md` (PL).
+
+### 4.14 Narzędzia testowe: Jest, Testing Library, Cypress, Storybook + Vitest
+
+| Warstwa | Narzędzie | Gdzie | Co sprawdza |
+|---------|-----------|-------|-------------|
+| API unit | Jest 30 + ts-jest | `apps/api/src/**/*.spec.ts` | Serwisy, providery, cache, rate limiter, tryb auth, konfiguracja puli |
+| API e2e HTTP | Jest + Supertest + `@nestjs/testing` | `apps/api/test/*.e2e-spec.ts` | Prawdziwy `AppModule` przez HTTP, z Prisma / Redis zastąpionymi mockami |
+| Klient unit / komponenty | Jest 29 (jsdom) + Testing Library + `jest-axe` | `apps/client/src/**/__tests__/` | Czysta logika, komponenty, konteksty; sprawdzenia axe na wyrenderowanych komponentach |
+| Klient E2E | Cypress 15 + `@testing-library/cypress` + `cypress-axe` | `apps/client/cypress/` | Pełne ścieżki użytkownika na buildzie produkcyjnym, API zastąpione stubem |
+| Katalog komponentów + a11y | Storybook 10 + `@storybook/addon-vitest` (Vitest 5, Chromium przez Playwright) | `*.stories.tsx` obok komponentów | Każda story renderowana w prawdziwej przeglądarce, uruchamiane funkcje `play`, naruszenia axe WCAG A/AA przerywają przebieg |
+
+Komendy i szczegóły: [11. Testy](#11-testy).
+
+### 4.15 CI/CD: GitLab CI i bramki bezpieczeństwa
+
+Pipeline jest zdefiniowany w `.gitlab-ci.yml`. Uruchamia się dla merge requestów i dla `master`; etapy: `test` → `build` → `scan` → `deploy`.
+
+| Job | Etap | Kiedy | Co robi |
+|-----|------|-------|---------|
+| `test:lint` | test | MR + master | `pnpm lint`, `check-types` i `check-types:e2e` klienta |
+| `test:api` | test | MR + master | Jest API z coverage, potem e2e HTTP API (`test:e2e`) |
+| `test:client` | test | MR + master | Jest klienta z coverage (raport Cobertura) |
+| `test:e2e` | test | MR + master | Cypress w obrazie `cypress/included:15.21.1` (`pnpm --filter client test:e2e`) |
+| `test:storybook-a11y` | test | MR + master | `pnpm --filter client test:storybook` w obrazie Playwright |
+| `security:secrets` | test | MR + master | Gitleaks po całej historii gita; zweryfikowane false positive'y w `.gitleaksignore` |
+| `security:sast` | test | MR + master | Semgrep (`p/typescript`, `p/nodejsscan`, `p/react`, `p/nextjs`, `p/jwt`, `p/dockerfile`), błąd od poziomu WARNING |
+| `security:dependencies` | test | MR + master | `trivy fs` — naprawialne CVE HIGH/CRITICAL i błędy konfiguracji przerywają job |
+| `infra:validate` | test | zmiany w `infra/**` | `terraform fmt -check`, `init -backend=false`, `validate` |
+| `infra:checkov` | test | zmiany w `infra/**` | Skan polityk Checkov na kodzie Terraform |
+| `build:storybook` | build | MR + master | Statyczny build Storybooka |
+| `build:api`, `build:client` | build | master | Build i push obrazów Dockera do GitLab Container Registry |
+| `security:images` | scan | master | `trivy image` na świeżo zbudowanych obrazach — naprawialne CVE HIGH/CRITICAL blokują deploy |
+| `pages` | deploy | master | Publikuje Storybooka na GitLab Pages |
+| `deploy:production` | deploy | master, **ręcznie** | SSH na hosta EC2, `docker compose -f docker-compose.ec2.yml ... pull api client`, potem `up -d --wait` |
+
+`up -d --wait` kończy się dopiero, gdy kontenery zgłoszą stan healthy (HEALTHCHECK-i Dockera, zob. 4.13), więc deploy, który nie wstanie, oblewa job.
+
+### 4.16 Infrastruktura jako kod: Terraform
+
+`infra/terraform` opisuje środowisko AWS, na które wdrażana jest aplikacja: jeden host Dockera (EC2) za Cloudflare, RDS PostgreSQL w prywatnych podsieciach, Cognito i alarmy CloudWatch. Moduły:
+
+| Moduł | Zawartość |
+|-------|-----------|
+| `network` | VPC, 2 publiczne + 2 prywatne podsieci, IGW, tablice routingu (podsieci RDS bez trasy do internetu) |
+| `app-host` | EC2 (Amazon Linux 2023), Elastic IP, security group, rola IAM; tylko IMDSv2, szyfrowany gp3, SSM Session Manager |
+| `database` | RDS PostgreSQL, hasło w Secrets Manager, `rds.force_ssl`, backupy |
+| `cognito` | User pool, domena Hosted UI, klient SPA bez sekretu, opcjonalny IdP Google |
+| `monitoring` | Temat SNS + alarmy CloudWatch (status / CPU EC2, CPU / wolne miejsce RDS) |
+
+Środowiska wybiera się przez `envs/staging.tfvars` / `envs/production.tfvars`, zdalny stan przez `backend/*.s3.tfbackend.example`. Użycie i bramki jakości opisuje `infra/terraform/README.md`.
 
 ---
 
@@ -757,13 +893,13 @@ docker-compose down -v
 
 ### 5.1 Punkt wejścia: main.ts
 
-`src/main.ts` to plik startowy. Tworzy aplikację NestJS i konfiguruje:
+`src/main.ts` to plik startowy. Tworzy aplikację NestJS, wywołuje `configureApp(app)` z `src/app.setup.ts`, a następnie:
 
-1. **Helmet** — nagłówki bezpieczeństwa
-2. **CORS** — dostęp z frontendu
-3. **ValidationPipe** — globalna walidacja DTO
-4. **Swagger** — dokumentacja API pod `/api/docs`
-5. **Nasłuchuje** na porcie z `API_PORT` (domyślnie 4000)
+1. `configureApp()` — **Helmet** (nagłówki bezpieczeństwa), **CORS** (dostęp z frontendu), globalny **ValidationPipe** (walidacja DTO) i **shutdown hooks** (czyste rozłączenie przy `SIGTERM`)
+2. **Swagger** — dokumentacja API pod `/api/docs`
+3. **Nasłuchuje** na porcie z `API_PORT` (domyślnie 4000)
+
+Trzymanie przekrojowej konfiguracji w `configureApp()` pozwala testom e2e budować aplikację dokładnie tak jak produkcja (zob. [4.12](#412-bezpieczeństwo-helmet--cors)).
 
 ### 5.2 Moduł główny: AppModule
 
@@ -787,6 +923,7 @@ docker-compose down -v
     PricingModule,             // Ceny z zewnętrznych API
     UsersModule,               // Użytkownicy
   ],
+  controllers: [AppController], // Endpointy health (zob. 5.10)
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },  // ← Globalny guard JWT
@@ -800,11 +937,12 @@ export class AppModule {}
 ### 5.3 Moduł autentykacji: AuthModule
 
 **Pliki:**
-- `auth.module.ts` — rejestruje Passport z strategią `cognito-jwt`
+- `auth-mode.ts` — `resolveAuthMode()`, `LOCAL_AUTH_TOKEN`, `LOCAL_DEMO_USER` (zob. „Tryb local” niżej)
+- `auth.module.ts` — rejestruje Passport ze strategią `cognito-jwt` (tylko w trybie `cognito`)
 - `auth.service.ts` — `syncUser()` — upsert (create or update) usera w bazie po zalogowaniu
 - `auth.controller.ts` — `GET /auth/me` (zwraca dane usera), `DELETE /auth/account` (usuwa konto)
 - `strategies/cognito-jwt.strategy.ts` — weryfikuje JWT, wyciąga `sub`, `email`, sync'uje usera
-- `guards/jwt-auth.guard.ts` — sprawdza czy request ma valid JWT (lub `@Public()`)
+- `guards/jwt-auth.guard.ts` — sprawdza czy request ma valid JWT (lub `@Public()`); w trybie local sprawdza zamiast tego token lokalny
 - `decorators/public.decorator.ts` — `@Public()` = endpoint nie wymaga JWT
 - `decorators/current-user.decorator.ts` — `@CurrentUser()` = wyciąga dane zalogowanego usera z request'a
 
@@ -826,6 +964,15 @@ request.user = { sub, email, userId }
     ↓
 Kontroler wykonuje logikę
 ```
+
+**Tryb local (`AUTH_MODE=local`)** — pozwala uruchomić cały stack bez AWS:
+
+- `resolveAuthMode()` czyta `AUTH_MODE` (domyślnie `cognito`, albo `local`). Każda inna wartość rzuca błąd, a `local` razem z `NODE_ENV=production` rzuca `AUTH_MODE=local is not allowed when NODE_ENV=production` — API nie wystartuje.
+- `AuthModule` rejestruje `CognitoJwtStrategy` przez fabrykę, która w trybie local zwraca `null`, więc ustawienia puli Cognito (`AWS_COGNITO_*`) nie są wymagane.
+- `JwtAuthGuard.canActivate()` nadal respektuje `@Public()`. W pozostałych przypadkach w trybie local wymaga nagłówka `Authorization: Bearer local-dev-token` (brak lub inny token → `401`, tak jak na produkcji), wywołuje `AuthService.syncUser('local-demo-user', 'demo@assetfolio.local')` i ustawia `request.user = { sub, email, userId }`. Wszystko dalej (`@CurrentUser()`, sprawdzanie własności) działa bez zmian.
+- Guard przy starcie loguje ostrzeżenie, że Cognito jest pominięte.
+
+Token lokalny nie jest sekretem — to stała współdzielona z klientem (`apps/client/src/lib/authMode.ts`). Zabezpieczeniem jest to, że trybu nie da się włączyć w buildzie produkcyjnym.
 
 ### 5.4 Moduł bazy danych: PrismaModule
 
@@ -851,6 +998,15 @@ const portfolios = await this.prisma.portfolio.findMany({
 });
 ```
 
+**TLS do bazy** (`src/prisma/pool-config.ts`, `buildPoolConfig()`):
+
+- Dla `DATABASE_URL` spoza RDS (np. lokalny Docker) pula dostaje tylko connection string.
+- Dla Amazon RDS (host pasujący do `*.rds.amazonaws.com`) połączenie jest zawsze szyfrowane, a certyfikat serwera **weryfikowany** względem bundla CA AWS RDS czytanego z `DB_SSL_CA_PATH` (domyślnie `/etc/ssl/certs/rds-global-bundle.pem`, który obraz Dockera API pobiera przy buildzie). Parametry w stylu libpq (`sslmode`, `sslrootcert`, …) są usuwane z URL-a, żeby nie nadpisały tego obiektu `ssl`.
+- Jeśli weryfikacja jest włączona, a pliku CA brakuje, start kończy się błędem z informacją, skąd pobrać bundle.
+- `DB_SSL_REJECT_UNAUTHORIZED=false` to awaryjny przełącznik: TLS zostaje, ale certyfikat nie jest weryfikowany, a `PrismaService` loguje ostrzeżenie. Nie powinien zostać włączony na stałe, bo umożliwia atak man-in-the-middle.
+
+Ta sama funkcja `buildPoolConfig()` jest używana przez skrypt seed (`prisma/seed.ts`).
+
 ### 5.5 Moduł cache: RedisModule
 
 ```typescript
@@ -862,13 +1018,15 @@ const portfolios = await this.prisma.portfolio.findMany({
 export class RedisModule {}
 ```
 
-`RedisService` łączy się z Redis przy starcie aplikacji i zapewnia 3 metody:
+`RedisService` łączy się z Redis przy starcie aplikacji i zapewnia:
 
-| Metoda | Opis |
-|--------|------|
+| Element | Opis |
+|---------|------|
 | `get<T>(key)` | Pobiera wartość z Redis, deserializuje JSON |
 | `set<T>(key, data, ttlSeconds)` | Zapisuje wartość z automatycznym wygaśnięciem |
 | `del(key)` | Usuwa klucz |
+| `isConnected` (getter) | Czy klient jest aktualnie połączony — używane przez `get`/`set` i przez readiness check |
+| `getClient()` | Surowy klient `ioredis` do zaawansowanych zastosowań |
 
 **Graceful degradation** — jeśli Redis nie jest dostępny:
 - `get()` zwraca `null`
@@ -948,6 +1106,24 @@ private readonly providers: Record<AssetType, PriceProvider> = {
 
 Prosty CRUD dla modelu `User`. Główne użycie to `AuthService.syncUser()` — tworzy lub aktualizuje użytkownika przy każdym zalogowaniu.
 
+### 5.10 Health checki: liveness i readiness
+
+`AppController` udostępnia trzy publiczne endpointy (`@Public()`, bez tokena), opisane w Swaggerze pod tagiem `Health`:
+
+| Metoda | URL | Odpowiedź | Cel |
+|--------|-----|-----------|-----|
+| `GET` | `/` | `200 { status: 'ok', timestamp }` | Zachowany dla kompatybilności wstecznej (to samo co liveness) |
+| `GET` | `/health/live` | `200 { status: 'ok', timestamp }` | **Liveness** — proces działa i obsługuje HTTP. Używany przez Dockerowy `HEALTHCHECK` obrazu API |
+| `GET` | `/health/ready` | `200` lub `503` z `{ status, timestamp, checks: { database, cache } }` | **Readiness** — czy API może obsługiwać prawdziwy ruch |
+
+`AppService.getReadiness()` wykonuje `SELECT 1` przez Prismę. Jeśli baza nie odpowiada, `checks.database` ma wartość `'down'`, `status` to `'error'`, a kontroler rzuca `ServiceUnavailableException` (**503**) z raportem w treści. `checks.cache` raportuje stan Redisa (`RedisService.isConnected`), ale **nigdy** nie oblewa readiness: Redis to tylko cache, a API bez niego degraduje się łagodnie (zob. 5.5).
+
+Przykładowa odpowiedź, gdy wszystko działa:
+
+```json
+{ "status": "ok", "timestamp": "2026-01-01T12:00:00.000Z", "checks": { "database": "up", "cache": "up" } }
+```
+
 ---
 
 ## 6. Baza danych — Prisma i PostgreSQL
@@ -975,6 +1151,10 @@ Relacje:
 ```
 
 **Cascade delete** — usunięcie User'a automatycznie usuwa jego Portfolio, a usunięcie Portfolio usuwa jego Assets.
+
+`Asset.amount` ma typ `Decimal(18, 8)`, a `Asset` ma indeks na `portfolioId`.
+
+**Dane demo** — `apps/api/prisma/seed.ts` (`pnpm --filter api db:seed`) robi upsert lokalnego użytkownika demo (`cognitoSub = 'local-demo-user'`, `demo@assetfolio.local`) i tworzy dwa przykładowe portfele („Long-term growth”, „Emergency fund”) z akcjami, kryptowalutami, gotówką i złotem — **tylko jeśli ten użytkownik nie ma jeszcze żadnych portfeli**. Skrypt jest idempotentny i nigdy nie nadpisuje danych utworzonych w UI.
 
 **Enum `AssetType`:**
 ```prisma
@@ -1019,11 +1199,11 @@ model User {
 
 ```bash
 cd apps/api
-pnpm prisma generate    # Generuje nowy klient TypeScript
-pnpm prisma db push     # Stosuje zmiany do bazy (dev)
-# LUB
-pnpm prisma migrate dev --name add-watchlist  # Tworzy migrację SQL (production-ready)
+pnpm prisma migrate dev --name add-watchlist  # Tworzy migrację SQL w prisma/migrations i ją stosuje
+pnpm prisma generate                          # Regeneruje klienta TypeScript (migrate dev zwykle robi to sam)
 ```
+
+Schemat jest wersjonowany migracjami (`apps/api/prisma/migrations/`); wdrożenia i `pnpm --filter api db:setup` stosują je przez `prisma migrate deploy`. Commituj wygenerowany folder migracji razem ze zmianą schematu. `pnpm prisma db push` nadal działa do jednorazowych eksperymentów, ale nie tworzy migracji, więc zmiana nigdy nie trafiłaby do innych środowisk.
 
 **Krok 4** — Teraz możesz używać w serwisach:
 
@@ -1124,22 +1304,26 @@ Next.js 16 używa **App Router** (folder `src/app/`). Każdy plik `page.tsx` to 
 | Plik | URL | Opis |
 |------|-----|------|
 | `src/app/page.tsx` | `/` | Dashboard (główna strona) |
-| `src/app/login/page.tsx` | `/login` | Strona logowania (Cognito Authenticator) |
+| `src/app/login/page.tsx` | `/login` | Strona logowania (Cognito Authenticator albo „Kontynuuj jako użytkownik demo” w trybie local) |
 | `src/app/layout.tsx` | — | Root layout (opakowuje wszystkie strony) |
+
+Każda strona renderuje własny `<title>` (React 19 przenosi go do `<head>`), tłumaczony przez i18n — np. `pageTitleDashboard` = „Pulpit – AssetFolio”, `pageTitleLogin` = „Logowanie – AssetFolio”. Każda strona ma też dokładnie jeden landmark `<main id="main-content" tabIndex={-1}>` — cel skip linka (zob. [8.11](#811-dostępność-wcag-22-aa)).
 
 ### 8.2 Layout i providery
 
-`layout.tsx` opakowuje wszystkie strony w drzewo providerów:
+`layout.tsx` importuje `@/lib/auth-config` (konfiguracja Amplify, w trybie local nic nie robi) i opakowuje wszystkie strony w drzewo providerów:
 
 ```
-<html>
+<html lang="en">
   <body>
     <StoreProvider>                   ← Redux Store
-      <AuthProvider>                  ← Stan autentykacji (Cognito)
+      <AuthProvider>                  ← Stan autentykacji (Cognito lub sesja lokalna)
         <SettingsProvider>            ← Ustawienia (język, motyw, waluta...)
+          <HtmlLang />                ← Synchronizuje <html lang> z wybranym językiem
           <NotificationProvider>      ← Snackbar/notyfikacje
             <AppRouterCacheProvider>  ← Cache MUI dla SSR
               <AppThemeProvider>      ← Motyw MUI (light/dark)
+                <SkipLink />          ← „Przejdź do treści głównej” (pierwszy fokusowalny element)
                 <AuthGuard>           ← Ochrona tras (redirect na /login)
                   {children}          ← Treść strony
                 </AuthGuard>
@@ -1174,10 +1358,20 @@ Amplify.configure({
 });
 ```
 
+Prawdziwy plik wywołuje `Amplify.configure()` tylko wtedy, gdy `AUTH_MODE` nie jest `local`, a wartości `AWS_COGNITO_*` są ustawione (w przeciwnym razie loguje w przeglądarce błąd o brakującej konfiguracji). Blok OAuth jest dodawany tylko, gdy ustawiono `AWS_COGNITO_DOMAIN`. Amplify jest konfigurowane z `{ ssr: true }`, więc tokeny trzymane są w ciasteczkach.
+
+**Jak zmienne serwerowe trafiają do przeglądarki** — `next.config.ts` wczytuje root `.env` (albo `apps/client/.env.e2e`, gdy `E2E=true`) i mapuje go na wartości `NEXT_PUBLIC_*` wstawiane w czasie builda: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_AWS_COGNITO_*` (z `AWS_COGNITO_*`) oraz `NEXT_PUBLIC_AUTH_MODE` (z `AUTH_MODE`, domyślnie `cognito`). Zmiana `AUTH_MODE` wymaga więc restartu `next dev` / przebudowania klienta.
+
+**Tryb local** (`src/lib/authMode.ts`):
+- `IS_LOCAL_AUTH` — `true`, gdy `NEXT_PUBLIC_AUTH_MODE === 'local'`
+- `LOCAL_AUTH_TOKEN` — `'local-dev-token'`, musi zgadzać się ze stałą w `apps/api/src/auth/auth-mode.ts`
+- `localSession` — flaga „zalogowany” w `localStorage` (`assetfolio_local_session`), każdy dostęp opakowany w `try/catch`
+
 **AuthContext** (`src/contexts/AuthContext.tsx`):
-- `user` — obiekt zalogowanego użytkownika (lub `null`)
+- `user` — obiekt zalogowanego użytkownika (lub `null`); w trybie local stały użytkownik demo, dopóki ustawiona jest flaga sesji lokalnej
 - `isLoading` — czy trwa sprawdzanie sesji
-- `signOut()` — wylogowanie
+- `signInLocal()` — tylko tryb local: ustawia flagę sesji i użytkownika demo (w trybie Cognito nic nie robi)
+- `signOut()` — wylogowanie (`signOut()` z Amplify albo wyczyszczenie flagi sesji lokalnej)
 - `refresh()` — odświeżenie sesji
 
 **AuthGuard** (`src/components/AuthGuard.tsx`):
@@ -1187,9 +1381,9 @@ Amplify.configure({
 - Strony publiczne: `/login`
 
 **Strona logowania** (`src/app/login/page.tsx`):
-- Używa `<Authenticator>` z `@aws-amplify/ui-react`
+- Tryb Cognito: używa `<Authenticator>` z `@aws-amplify/ui-react`; obsługuje Google OAuth (jeśli `AWS_COGNITO_DOMAIN` jest ustawiony)
+- Tryb local: zamiast tego renderuje `LocalSignIn` — alert informacyjny, przycisk **„Kontynuuj jako użytkownik demo”** (w UI angielskim „Continue as demo user”) wywołujący `signInLocal()` i e-mail konta demo
 - Po zalogowaniu redirect na `/`
-- Obsługuje Google OAuth (jeśli `AWS_COGNITO_DOMAIN` jest ustawiony)
 
 ### 8.4 Redux Store i apiSlice
 
@@ -1210,6 +1404,8 @@ export const makeStore = () =>
 
 | Hook | Typ | Endpoint | Opis |
 |------|-----|----------|------|
+| `useGetUsersQuery` | Query | `GET /users` | Lista użytkowników |
+| `useGetAuthMeQuery` | Query | `GET /auth/me` | Bieżący użytkownik (`sub`, `email`, `userId`) |
 | `useGetPortfoliosQuery` | Query | `GET /portfolios` | Lista portfeli |
 | `useGetPortfolioQuery` | Query | `GET /portfolios/:id` | Szczegóły portfela |
 | `useCreatePortfolioMutation` | Mutation | `POST /portfolios` | Tworzenie portfela |
@@ -1224,15 +1420,22 @@ export const makeStore = () =>
 | `useGetPortfolioValueQuery` | Query | `GET /pricing/portfolio-value/:id` | Wartość portfela |
 | `useGetExchangeRateQuery` | Query | `GET /pricing/exchange-rate` | Kurs wymiany |
 
-**Automatyczne dodawanie JWT** — `prepareHeaders` w `baseQuery`:
+**Automatyczne dodawanie tokena** — `prepareHeaders` w `baseQuery`:
 
 ```typescript
 baseQuery: fetchBaseQuery({
-  baseUrl: 'http://localhost:4000',
+  baseUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
   prepareHeaders: async (headers) => {
-    const session = await fetchAuthSession();
-    const token = session.tokens?.idToken?.toString();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
+    if (IS_LOCAL_AUTH) {
+      // Tryb local: stały token akceptowany tylko przez API uruchomione z AUTH_MODE=local
+      headers.set('Authorization', `Bearer ${LOCAL_AUTH_TOKEN}`);
+      return headers;
+    }
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    } catch {}
     return headers;
   },
 }),
@@ -1265,7 +1468,17 @@ Dashboard (`src/app/page.tsx`) renderuje 3 główne panele (w kolejności ustawi
 | `BarChartView` | `BarChartView.tsx` | Wykres słupkowy D3 |
 | `DashboardAssetsTable` | `DashboardAssetsTable.tsx` | Sortowalna tabela wszystkich aktywów |
 | `SettingsDrawer` | `SettingsDrawer.tsx` | Szuflada ustawień (motyw, język, waluta, etc.) |
-| `ConfirmDialog` | `ConfirmDialog.tsx` | Generyczny dialog potwierdzenia usunięcia |
+| `ConfirmDialog` | `ConfirmDialog.tsx` | Generyczny dialog potwierdzenia usunięcia (`role="alertdialog"`, focus startuje na „Anuluj”) |
+
+**Moduły niebędące komponentami, używane przez dashboard:**
+
+| Plik | Zawartość |
+|------|-----------|
+| `assetTypeStyles.ts` | `TYPE_COLORS`, `TYPE_GRADIENTS`, `TYPE_LABEL_KEYS`, `CURRENCY_SYMBOLS`, `ASSET_TYPES` — bez importu d3 |
+| `chartConstants.ts` | Helpery d3: `buildTooltipHtml`, `buildMetalGradients`, `datumAriaLabel`, `isActivationKey`, pozycjonowanie tooltipa; re-eksportuje `assetTypeStyles` |
+| `src/lib/portfolioValuation.ts`, `src/lib/chartData.ts` | Czysta logika wyceny i danych wykresów (zob. 8.10) |
+
+Stories (`*.stories.tsx`) istnieją obok `ConfirmDialog`, `AssetTable`, `PortfolioCard`, `PortfolioList` i widoków wykresów (`ChartViews.stories.tsx`).
 
 ### 8.6 Hook useDashboard
 
@@ -1334,13 +1547,43 @@ const { t } = useTranslation();
 
 ### 8.9 Motywy (theming)
 
-`AppThemeProvider` (`src/components/AppThemeProvider.tsx`) tworzy motyw MUI na podstawie ustawień:
+Sam motyw buduje fabryka `createAppTheme(mode)` w `src/theme/createAppTheme.ts` (paleta, typografia, kształty, nadpisania komponentów). Trzymanie jej poza Reactem pozwala Storybookowi i testom tworzyć ten sam motyw. `AppThemeProvider` (`src/components/AppThemeProvider.tsx`) wyznacza tryb z ustawień i go nakłada:
 
 - **Light mode** — jasne tło, ciemny tekst, primary color `#000959` (ciemnoniebieski)
 - **Dark mode** — ciemne tło, jasny tekst, primary color `#d4af37` (złoty)
-- **System** — automatycznie na podstawie preferencji systemu
+- **System** — automatycznie na podstawie preferencji systemu (`prefers-color-scheme`)
 
-Tło strony to obrazek (`light.jpg` / `dark.jpeg`) z `background-attachment: fixed`.
+`AppThemeProvider` wstrzykuje też style globalne: obrazek tła strony (`light.jpg` / `dark.jpeg`) z `background-attachment: fixed`, widoczny obrys focusu dla elementów SVG `.chart-focusable` oraz regułę `prefers-reduced-motion: reduce`, która skraca wszystkie animacje i przejścia CSS do `0.01ms`.
+
+### 8.10 Czysta logika widoku (src/lib)
+
+Obliczenia, które wcześniej siedziały w komponentach, są w zwykłych modułach TypeScript bez zależności od Reacta, MUI czy D3, więc testuje się je bezpośrednio (`src/lib/__tests__/`):
+
+| Moduł | Eksporty | Używany przez |
+|-------|----------|---------------|
+| `portfolioValuation.ts` | `quoteKey()`, `collectQuoteRequests()` (zdeduplikowana lista notowań do pobrania), `buildValuationRows()` (cena przeliczona na walutę wyświetlania, wartość, udział w portfelu i w całości), `sumValues()`, `percentOf()`, `formatAmount()` | `AllocationChart`, `DashboardAssetsTable`, `chartConstants` |
+| `chartData.ts` | `aggregateChartData()` — grupuje wiersze po instrumencie (typ + symbol), więc to samo aktywo w kilku portfelach daje jeden wycinek / słupek; pomija wiersze bez dodatniej wartości | `AllocationChart` |
+| `escapeHtml.ts` | `escapeHtml()` — escapuje `& < > " '`, zanim tekst użytkownika trafi do HTML (tooltipy D3) | `chartConstants` |
+| `motion.ts` | `prefersReducedMotion()`, `motionDuration(ms)` | Przejścia wykresów D3 |
+| `a11y.ts` | Obiekt stylu `visuallyHidden` (treść tylko dla czytników ekranu) | tabele, widoki wykresów, `PortfolioList` |
+| `authMode.ts` | `IS_LOCAL_AUTH`, `LOCAL_AUTH_TOKEN`, `localSession` | autentykacja (zob. 8.3) |
+
+### 8.11 Dostępność (WCAG 2.2 AA)
+
+Dostępność jest zaimplementowana w kodzie i wymuszana testami (axe w Jeście, Cypressie i Storybooku — zob. [11](#11-testy)):
+
+| Obszar | Implementacja |
+|--------|---------------|
+| Pomijanie bloków (2.4.1) | `SkipLink` (`src/components/a11y/SkipLink.tsx`) — pierwszy fokusowalny element, widoczny po fokusie, przeskakuje do `#main-content` |
+| Landmarki | Jeden `<main id="main-content">` na stronę; sekcje dashboardu, np. `PortfolioList`, to `<section aria-labelledby=…>` |
+| Język strony (3.1.1) | `HtmlLang` ustawia `document.documentElement.lang` przy każdej zmianie języka |
+| Tytuł strony (2.4.2) | Przetłumaczony `<title>` na każdej stronie (`pageTitleDashboard`, `pageTitleLogin`) |
+| Przyciski-ikony | Przyciski z samą ikoną mają przetłumaczony `aria-label` (np. przycisk ustawień, „usuń portfel: <nazwa>”) |
+| Wykresy — klawiatura (2.1.1) | Wycinki / słupki są fokusowalne (`tabindex="0"`, `role="button"`, `aria-label`); Enter / Spacja działają jak kliknięcie; focus pokazuje tooltip |
+| Widoczny focus (2.4.7) | Globalny obrys dla `.chart-focusable:focus-visible` |
+| Potwierdzenia | `ConfirmDialog` używa `role="alertdialog"` z `aria-labelledby` / `aria-describedby`, początkowy focus na bezpiecznej akcji Anuluj |
+| Ruch (2.3.3) | `prefers-reduced-motion`: globalna reguła CSS + `motionDuration()` dla przejść D3 |
+| Użycie koloru (1.4.1) | Typ aktywa jest zawsze podany tekstem (kolumna tabeli, etykiety chipów typu „Akcje: 3”, `aria-label` wykresów), nie tylko kolorem |
 
 ---
 
@@ -1390,6 +1633,7 @@ getSummary(
 
 import { Container, Typography } from '@mui/material';
 import { DashboardAppBar } from '@/components/dashboard';
+import { MAIN_CONTENT_ID } from '@/components/a11y/SkipLink';
 import { useTranslation } from '@/hooks/useTranslation';
 
 export default function AnalyticsPage() {
@@ -1397,9 +1641,10 @@ export default function AnalyticsPage() {
 
   return (
     <>
+      <title>{t('pageTitleAnalytics')}</title>   {/* dodaj klucz do en.ts / pl.ts */}
       <DashboardAppBar />
-      <Container maxWidth="lg" sx={{ mt: 4 }}>
-        <Typography variant="h4">Analytics</Typography>
+      <Container component="main" id={MAIN_CONTENT_ID} tabIndex={-1} maxWidth="lg" sx={{ mt: 4, outline: 'none' }}>
+        <Typography variant="h4" component="h1">{t('analytics')}</Typography>
         {/* Tutaj dodaj wykresy, tabele, etc. */}
       </Container>
     </>
@@ -1407,7 +1652,9 @@ export default function AnalyticsPage() {
 }
 ```
 
-**Krok 2** — Next.js automatycznie zarejestruje trasę `/analytics` (plikowy routing).
+`<title>` i landmark `<main id={MAIN_CONTENT_ID}>` utrzymują stronę zgodną z konwencjami dostępności z [8.11](#811-dostępność-wcag-22-aa) — bez landmarku skip link nie ma celu.
+
+**Krok 2** — Next.js automatycznie zarejestruje trasę `/analytics` (plikowy routing). Będzie ona automatycznie chroniona przez `AuthGuard`, bo w `PUBLIC_PATHS` jest tylko `/login`.
 
 **Krok 3** — Dodaj link w nawigacji (np. w `DashboardAppBar.tsx`):
 
@@ -1427,6 +1674,9 @@ const router = useRouter();
 3. Używaj `'use client'` na górze (bo cała apka jest CSR)
 4. Użyj MUI do UI
 5. Dodaj tłumaczenia do `src/i18n/en.ts` i `src/i18n/pl.ts`
+6. Czyste obliczenia umieszczaj w `src/lib/` (testowalne bez Reacta), stałe bez d3 w `assetTypeStyles.ts`
+7. Przyciski z samą ikoną dostają `aria-label`, informacji nigdy nie przekazuj samym kolorem, tekst użytkownika escapuj przed każdym `.html()`
+8. Dodaj story (`MojKomponent.stories.tsx` obok komponentu) — `test:storybook` automatycznie sprawdzi ją axe — i/lub test Jest w sąsiednim folderze `__tests__/`
 
 **Przykład:**
 
@@ -1471,8 +1721,8 @@ export { AssetCard } from './AssetCard';
 Szczegółowy opis w sekcji [6.2 Jak dodać nową tabelę](#62-jak-dodać-nową-tabelę). Podsumowanie kroków:
 
 1. Edytuj `apps/api/prisma/schema.prisma` — dodaj model
-2. `pnpm prisma generate` — generuj klienta
-3. `pnpm prisma db push` — zastosuj w bazie
+2. `pnpm prisma migrate dev --name <zmiana>` — utwórz i zastosuj migrację (commituj `prisma/migrations/`)
+3. `pnpm prisma generate` — regeneruj klienta (jeśli `migrate dev` tego nie zrobiło)
 4. Utwórz moduł NestJS (module, controller, service, dto)
 5. Zaimportuj moduł w `AppModule`
 
@@ -1633,12 +1883,14 @@ const { t } = useTranslation();
 
 ### Wymagania
 
-- **Node.js** >= 18
-- **pnpm** 9 (`npm install -g pnpm`)
-- **Docker** i **Docker Compose**
-- Konto AWS z Cognito User Pool (lub istniejące dane w `.env`)
+- **Node.js** 22 (wersja używana w CI i w obrazach Dockera). Root `package.json` nadal deklaruje `engines: >=18`, ale zainstalowane zależności wymagają więcej: Next.js 16.4 wymaga `>=20.9.0`, Prisma 7.10 wymaga `^20.19 || ^22.12 || >=24.0`.
+- **pnpm** 9 (`corepack enable` albo `npm install -g pnpm@9`; repo przypina `pnpm@9.0.0` w `packageManager`)
+- **Docker** z Compose v2 (`docker compose`)
+- **Konto AWS nie jest potrzebne** do lokalnego developmentu (`AUTH_MODE=local`). Cognito jest potrzebne tylko do testowania prawdziwego logowania (zob. „Uruchomienie z Cognito” niżej).
 
-### Krok po kroku
+### Szybki start (tryb local, bez AWS)
+
+Poniższe komendy działają tak samo w bashu i w Windows PowerShell (`cp` to w PowerShellu alias `Copy-Item`).
 
 ```bash
 # 1. Klonuj repozytorium
@@ -1648,22 +1900,28 @@ cd assetfolio
 # 2. Zainstaluj zależności
 pnpm install
 
-# 3. Skopiuj i uzupełnij zmienne środowiskowe
+# 3. Utwórz plik środowiskowy (.env.example ma już AUTH_MODE=local)
 cp .env.example .env
-# Edytuj .env — uzupełnij Cognito, API keys, DATABASE_URL
+# Przykładowy DATABASE_URL jest już zgodny z POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB.
+# Opcjonalnie dodaj FINNHUB_API_KEY / COINGECKO_API_KEY / GOLDAPI_KEY, aby mieć ceny na żywo.
 
-# 4. Uruchom kontenery Docker (PostgreSQL, Redis, DynamoDB)
-docker-compose up -d
+# 4. Uruchom PostgreSQL + Redis (gotowość pilnują ich healthchecki)
+docker compose up -d
 
-# 5. Zainicjalizuj bazę danych
-cd apps/api
-pnpm prisma generate
-pnpm prisma db push
-cd ../..
+# 5. Zastosuj migracje, wygeneruj klienta Prisma i zasiej użytkownika demo + przykładowe portfele
+pnpm --filter api db:setup
 
-# 6. Uruchom w trybie deweloperskim
+# 6. Uruchom API + klienta w trybie deweloperskim
 pnpm dev
 ```
+
+Następnie otwórz http://localhost:3000 i kliknij **„Kontynuuj jako użytkownik demo”** (w angielskim UI: „Continue as demo user”). Na dashboardzie widać przykładowe portfele z seeda.
+
+`db:setup` = `prisma migrate deploy && prisma generate && pnpm db:seed`. Można go uruchamiać wielokrotnie: zastosowane migracje są pomijane, a seed nic nie robi, gdy użytkownik demo ma już portfele. Kroki są też dostępne osobno: `pnpm --filter api db:migrate`, `pnpm --filter api db:seed`.
+
+Ceny pochodzą z zewnętrznych API. Aplikacja działa bez żadnych kluczy, ale akcje potrzebują `FINNHUB_API_KEY`, a metale `GOLDAPI_KEY`, żeby pokazać cenę; CoinGecko działa bez klucza (wolniej), a API kursów walut nie wymaga klucza (zob. [12](#12-zmienne-środowiskowe)).
+
+> `pnpm dev` uruchamia przez Turborepo skrypty `dev` obu aplikacji: `nest start --watch` dla API (przeładowanie po zmianie plików) i `next dev` dla klienta. Osobno: `pnpm --filter api dev` i `pnpm --filter client dev` w dwóch terminalach.
 
 **Aplikacja będzie dostępna pod:**
 
@@ -1672,16 +1930,35 @@ pnpm dev
 | Frontend | http://localhost:3000 |
 | API | http://localhost:4000 |
 | Swagger | http://localhost:4000/api/docs |
-| pgAdmin | http://localhost:5050 |
-| DynamoDB Admin | http://localhost:8001 |
+| Health (liveness / readiness) | http://localhost:4000/health/live, http://localhost:4000/health/ready |
+| pgAdmin (`--profile tools`) | http://localhost:5050 |
+| DynamoDB Admin (`--profile tools`) | http://localhost:8001 |
+
+### Uruchomienie z Cognito
+
+1. Utwórz Cognito User Pool i app client bez sekretu (albo użyj modułu `cognito` z `infra/terraform`).
+2. W `.env` ustaw `AUTH_MODE=cognito` i uzupełnij `AWS_COGNITO_REGION`, `AWS_COGNITO_USER_POOL_ID`, `AWS_COGNITO_CLIENT_ID` (oraz `AWS_COGNITO_DOMAIN` dla logowania Google przez Hosted UI).
+3. Zrestartuj obie aplikacje — `AUTH_MODE` jest czytane przez API przy starcie i wstawiane do klienta przez `next.config.ts`.
+
+Użytkownicy zalogowani przez Cognito są odrębni od lokalnego użytkownika demo (inny `cognitoSub`), więc nie widzą danych z seeda.
 
 ---
 
 ## 11. Testy
 
-Testy znajdują się obok testowanych plików (konwencja `*.spec.ts` / `*.test.tsx`).
+Przegląd narzędzi: [4.14](#414-narzędzia-testowe-jest-testing-library-cypress-storybook--vitest). Wszystkie poniższe zestawy działają też w CI (zob. [4.15](#415-cicd-gitlab-ci-i-bramki-bezpieczeństwa)). Żaden nie potrzebuje działającej bazy, Redisa, AWS ani zewnętrznych API cenowych.
 
-### Backend (Jest)
+| Zestaw | Komenda (z roota repo) |
+|--------|------------------------|
+| Testy jednostkowe API | `pnpm --filter api test` |
+| E2E HTTP API | `pnpm --filter api test:e2e` |
+| Testy jednostkowe / komponentów klienta | `pnpm --filter client test` |
+| E2E klienta (Cypress) | `pnpm --filter client test:e2e` |
+| Stories Storybooka + axe (Vitest w trybie przeglądarki) | `pnpm --filter client test:storybook` |
+
+### Testy jednostkowe backendu (Jest)
+
+Testy jednostkowe API leżą obok kodu (`apps/api/src/**/*.spec.ts`).
 
 ```bash
 cd apps/api
@@ -1708,8 +1985,23 @@ pnpm test -- rate-limiter
 | `pricing-cache.service.spec.ts` | SWR logic, fresh/stale hits, misses, background refresh |
 | `finnhub.provider.spec.ts` | Symbol retrieval, quote fetching, rate limiting |
 | `goldapi.provider.spec.ts` | Metal quotes, missing API key, unsupported symbols |
-| `app.controller.spec.ts` | Health check endpoint |
-| `portfolios.service.spec.ts` | CRUD, ownership verification |
+| `app.controller.spec.ts` | Endpointy health |
+| `portfolios.service.spec.ts`, `portfolios.controller.spec.ts` | CRUD, weryfikacja własności |
+| `users.service.spec.ts`, `users.controller.spec.ts` | CRUD użytkowników |
+| `auth.service.spec.ts` | Synchronizacja użytkownika |
+| `auth-mode.spec.ts` | Parsowanie `AUTH_MODE`, odrzucenie `local` na produkcji |
+| `pool-config.spec.ts` | Wykrywanie RDS, weryfikacja CA, przełącznik awaryjny, usuwanie parametrów ssl z URL-a |
+
+### E2E HTTP backendu (Jest + Supertest)
+
+`apps/api/test/` uruchamia prawdziwy `AppModule` z `configureApp()` (ten sam helmet / CORS / walidacja co na produkcji) i zastępuje `PrismaService` oraz `RedisService` mockami w pamięci:
+
+- `app.e2e-spec.ts` — endpointy health (w tym **503** z `/health/ready`, gdy sprawdzenie bazy zawodzi), 401 dla brakujących / zniekształconych tokenów, nagłówki bezpieczeństwa, CORS ograniczony do skonfigurowanego originu, 404 dla nieznanych tras. Wymusza `AUTH_MODE=cognito`, więc lokalny `.env` developera nie zmienia wyniku.
+- `local-auth.e2e-spec.ts` — `AUTH_MODE=local` z usuniętymi wszystkimi zmiennymi `AWS_COGNITO_*`: żądania bez tokena lokalnego są nadal odrzucane, token lokalny uwierzytelnia użytkownika demo, a dane są ograniczone do tego użytkownika.
+
+```bash
+pnpm --filter api test:e2e
+```
 
 **Jak pisać test (przykład):**
 
@@ -1734,11 +2026,48 @@ describe('PricingCacheService', () => {
 });
 ```
 
-### Frontend (Jest + Testing Library)
+### Testy jednostkowe i komponentów frontendu (Jest + Testing Library + jest-axe)
+
+Konfiguracja: `apps/client/jest.config.ts` (jsdom, alias `@/`, `d3` zmapowane na bundle UMD, obrazki / CSS zmockowane). Testy leżą w folderach `__tests__/` obok kodu; `src/test/render.tsx` (`renderWithProviders()` — opakowuje komponent w `SettingsProvider` i `ThemeProvider` MUI) oraz `src/test/fixtures.ts` (przykładowe dane) to wspólne helpery.
 
 ```bash
-cd apps/client
-pnpm test
+pnpm --filter client test        # wszystkie testy
+pnpm --filter client test:cov    # z pokryciem
+```
+
+| Obszar | Pliki |
+|--------|-------|
+| Czysta logika | `lib/__tests__/portfolioValuation.test.ts`, `lib/__tests__/chartData.test.ts`, `dashboard/__tests__/chartConstants.test.ts` (w tym `escapeHtml` i escapowanie tooltipów) |
+| Komponenty (ze sprawdzeniem axe przez `jest-axe`) | `ConfirmDialog.test.tsx`, `AssetTable.test.tsx`, `PortfolioCard.test.tsx` |
+| Konteksty / hooki | `AuthContext.local.test.tsx` (lokalne logowanie / wylogowanie), `useTranslation.test.tsx` (polskie formy liczby mnogiej, zgodność kluczy słowników) |
+| Stałe | `constants/__tests__/assetTypes.test.ts` |
+
+### E2E frontendu (Cypress)
+
+Lokalizacja: `apps/client/cypress/` — specy w `e2e/` (`auth`, `dashboard`, `portfolios`, `assets`, `settings`).
+
+- **Hermetyczny build** — `pnpm --filter client test:e2e` buduje klienta z `E2E=true` (czyta fałszywy, commitowany `apps/client/.env.e2e` zamiast twojego `.env`, wynik w `.next-e2e`), uruchamia go na porcie **3100** i odpala `cypress run` przez `start-server-and-test`.
+- **Bez backendu** — `support/apiMock.ts` stubuje każdą trasę API przez `cy.intercept` z **stanowym magazynem w pamięci**: mutacje zmieniają magazyn, więc późniejsze GET-y i refetche RTK Query widzą te same dane, co zwróciłby prawdziwy backend. Trasy mają aliasy (np. `cy.wait('@createPortfolio')`).
+- **Bez Cognito** — `support/auth.ts` (`cy.login()`) zapisuje poprawnie zbudowane, niewygasłe fałszywe JWT do ciasteczek czytanych przez Amplify (`ssr: true`). Amplify po stronie klienta tylko dekoduje tokeny, a API jest zastąpione stubem, więc prawdziwe logowanie nie jest potrzebne. Build E2E używa `AUTH_MODE=cognito`, więc testowana jest prawdziwa ścieżka kodu Cognito.
+- **Dostępność** — `cy.checkPageA11y()` uruchamia `cypress-axe` z tagami WCAG 2.0 / 2.1 / 2.2 A i AA; naruszenia są też wypisywane jako tabela w terminalu. Zewnętrzny markup Amplify Authenticator jest wykluczony.
+- **Ograniczony ruch** — przed każdym testem Chromium emuluje `prefers-reduced-motion: reduce` (przez protokół DevTools), więc axe nigdy nie mierzy kontrastu w trakcie animacji, a ścieżka reduced motion jest testowana.
+
+```bash
+pnpm --filter client test:e2e    # build + uruchomienie headless
+pnpm --filter client e2e:dev     # serwer dev na :3100 z konfiguracją E2E, potem w drugim terminalu:
+pnpm --filter client cy:open     # interaktywny runner
+```
+
+### Storybook i testy stories (Storybook 10 + Vitest)
+
+- Konfiguracja w `apps/client/.storybook/` (`@storybook/nextjs-vite`, addony `docs`, `a11y`, `vitest`); stories to `*.stories.tsx` obok komponentów oraz `src/stories/Introduction.mdx`.
+- `preview.tsx` ustawia `parameters.a11y.test = 'error'`, więc każde naruszenie axe WCAG A/AA oblewa story.
+- `pnpm --filter client test:storybook` uruchamia `vitest run --project=storybook` (`vitest.config.ts`): każda story jest renderowana w headless **Chromium przez Playwright**, wykonywana jest jej funkcja `play` (np. aktywacja elementu wykresu klawiaturą w `ChartViews.stories.tsx`), a axe sprawdza wynik. Chromium Playwrighta musi być zainstalowane lokalnie (`pnpm --filter client exec playwright install chromium`); CI używa oficjalnego obrazu Playwright.
+
+```bash
+pnpm --filter client storybook          # serwer dev pod http://localhost:6006
+pnpm --filter client build-storybook    # statyczny build w storybook-static/ (publikowany na GitLab Pages)
+pnpm --filter client test:storybook     # stories jako testy w przeglądarce + axe
 ```
 
 ---
@@ -1752,23 +2081,29 @@ Wszystkie zmienne definiujesz w pliku `.env` w **roocie monorepo**:
 | `POSTGRES_USER` | Tak | Użytkownik PostgreSQL |
 | `POSTGRES_PASSWORD` | Tak | Hasło PostgreSQL |
 | `POSTGRES_DB` | Tak | Nazwa bazy danych |
-| `DATABASE_URL` | Tak | Connection string: `postgresql://USER:PASS@localhost:5432/DB` |
+| `DATABASE_URL` | Tak | Connection string: `postgresql://USER:PASS@localhost:5432/DB?schema=public` |
+| `DB_SSL_CA_PATH` | Nie | Bundle CA do weryfikacji certyfikatów Amazon RDS (domyślnie `/etc/ssl/certs/rds-global-bundle.pem`, obecny w obrazie API; ustaw przy lokalnym łączeniu z RDS) |
+| `DB_SSL_REJECT_UNAUTHORIZED` | Nie | `false` = przełącznik awaryjny: TLS do RDS zostaje, ale bez weryfikacji certyfikatu (loguje ostrzeżenie; nigdy nie zostawiaj włączonego) |
 | `API_PORT` | Nie | Port API (domyślnie: 4000) |
 | `CORS_ORIGIN` | Nie | Dozwolony origin (domyślnie: `http://localhost:3000`) |
 | `NEXT_PUBLIC_API_URL` | Nie | URL API dla frontu (domyślnie: `http://localhost:4000`) |
-| `AWS_COGNITO_REGION` | Tak | Region Cognito (np. `eu-central`) |
-| `AWS_COGNITO_USER_POOL_ID` | Tak | ID User Pool |
-| `AWS_COGNITO_CLIENT_ID` | Tak | ID App Client |
+| `NEXT_PUBLIC_APP_URL` | Nie | Publiczny URL klienta, używany do adresów przekierowań OAuth przy renderowaniu po stronie serwera (domyślnie: `http://localhost:3000`) |
+| `AUTH_MODE` | Nie | `cognito` (domyślnie) lub `local`. `local` = development bez AWS, jeden użytkownik demo; API odmawia startu z tą wartością przy `NODE_ENV=production`. `.env.example` ustawia `local` |
+| `AWS_COGNITO_REGION` | Jeśli `AUTH_MODE=cognito` | Region Cognito (np. `eu-central-1`) |
+| `AWS_COGNITO_USER_POOL_ID` | Jeśli `AUTH_MODE=cognito` | ID User Pool |
+| `AWS_COGNITO_CLIENT_ID` | Jeśli `AUTH_MODE=cognito` | ID App Client |
 | `AWS_COGNITO_DOMAIN` | Nie | Domena Hosted UI (potrzebna dla Google OAuth) |
 | `REDIS_HOST` | Nie | Host Redis (domyślnie: `localhost`) |
 | `REDIS_PORT` | Nie | Port Redis (domyślnie: `6379`) |
 | `FINNHUB_API_KEY` | Tak* | Klucz API Finnhub (akcje) |
 | `COINGECKO_API_KEY` | Nie | Demo key CoinGecko (krypto; działa bez, ale wolniej) |
 | `GOLDAPI_KEY` | Nie | Klucz GoldAPI.io (metale; bez klucza — metale bez cen) |
-| `PGADMIN_DEFAULT_EMAIL` | Nie | Login do pgAdmin |
-| `PGADMIN_DEFAULT_PASSWORD` | Nie | Hasło do pgAdmin |
+| `PGADMIN_DEFAULT_EMAIL` | Nie | Login do pgAdmin (tylko `--profile tools`) |
+| `PGADMIN_DEFAULT_PASSWORD` | Nie | Hasło do pgAdmin (tylko `--profile tools`) |
 
 *\* — bez tego klucza akcje nie będą pokazywać cen*
+
+`NODE_ENV` nie jest ustawiane w `.env`: oba obrazy Dockera ustawiają `NODE_ENV=production`, a w obrazie API właśnie to sprawia, że `AUTH_MODE=local` kończy się błędem przy starcie. Klient czyta root `.env` przez `next.config.ts`; build E2E Cypressa używa zamiast tego `apps/client/.env.e2e`.
 
 ---
 
@@ -1777,28 +2112,38 @@ Wszystkie zmienne definiujesz w pliku `.env` w **roocie monorepo**:
 ### Root monorepo
 
 ```bash
-pnpm dev              # Uruchom API + Client w dev mode
+pnpm dev              # Uruchom API + Client w dev mode (Turborepo)
 pnpm build            # Zbuduj wszystko
 pnpm lint             # Sprawdź linter
+pnpm check-types      # Sprawdzenie typów TypeScript (turbo run check-types)
 pnpm format           # Formatuj kod (Prettier)
 ```
 
 ### Backend (apps/api)
 
 ```bash
-pnpm dev              # NestJS dev mode
+pnpm dev              # NestJS z watch mode (nest start --watch)
+pnpm start:dev        # To samo co dev
+pnpm start:debug      # Watch mode + inspektor Node
 pnpm build            # Zbuduj do dist/
 pnpm start:prod       # Uruchom produkcyjnie (z dist/)
 pnpm test             # Testy jednostkowe
 pnpm test:cov         # Testy z pokryciem kodu
-pnpm test:e2e         # Testy end-to-end
+pnpm test:e2e         # Testy e2e HTTP (test/*.e2e-spec.ts)
+
+# Baza danych
+pnpm db:setup                 # migrate deploy + generate + seed demo (idempotentne)
+pnpm db:migrate               # Zastosuj oczekujące migracje (prisma migrate deploy)
+pnpm db:seed                  # Zasiej lokalnego użytkownika demo i przykładowe portfele
 
 # Prisma
 pnpm prisma generate          # Generuj klienta TypeScript
-pnpm prisma db push           # Zastosuj schemat do bazy (dev)
-pnpm prisma migrate dev       # Utwórz i zastosuj migrację (production-ready)
+pnpm prisma migrate dev       # Utwórz i zastosuj nową migrację
+pnpm prisma db push           # Wypchnij schemat bez migracji (tylko jednorazowe eksperymenty)
 pnpm prisma studio            # Otwórz GUI do przeglądania bazy
 ```
+
+Z roota repo te same skrypty uruchamia się przez `pnpm --filter api <skrypt>`.
 
 ### Frontend (apps/client)
 
@@ -1807,21 +2152,38 @@ pnpm dev              # Next.js dev mode
 pnpm build            # Zbuduj do .next/
 pnpm start            # Uruchom produkcyjnie
 pnpm lint             # ESLint
-pnpm test             # Testy
+pnpm check-types      # tsc --noEmit
+pnpm test             # Testy jednostkowe / komponentów (Jest)
+pnpm test:cov         # Jest z pokryciem
+pnpm test:e2e         # Cypress E2E (build E2E na :3100 + cypress run)
+pnpm cy:open          # Interaktywny runner Cypressa (wymaga działającego `pnpm e2e:dev`)
+pnpm storybook        # Storybook na :6006
+pnpm build-storybook  # Statyczny build Storybooka
+pnpm test:storybook   # Stories jako testy w przeglądarce + axe (Vitest + Playwright)
 ```
 
 ### Docker
 
 ```bash
-docker-compose up -d              # Uruchom wszystkie kontenery
-docker-compose down               # Zatrzymaj kontenery
-docker-compose down -v            # Zatrzymaj + usuń dane (volumes!)
-docker-compose ps                 # Status kontenerów
-docker-compose logs redis         # Logi Redis
-docker-compose logs -f postgres   # Logi PostgreSQL (follow)
+docker compose up -d                    # Uruchom PostgreSQL + Redis
+docker compose --profile tools up -d    # + pgAdmin, DynamoDB Local, DynamoDB Admin
+docker compose down                     # Zatrzymaj kontenery
+docker compose down -v                  # Zatrzymaj + usuń dane (volumes!)
+docker compose ps                       # Status kontenerów (wraz z health)
+docker compose logs redis               # Logi Redis
+docker compose logs -f postgres         # Logi PostgreSQL (follow)
 docker exec -it assetfolio-redis redis-cli  # Wejdź do Redis CLI
-docker exec -it assetfolio-postgres psql -U user -d dbat  # Wejdź do PostgreSQL
+docker exec -it assetfolio-postgres psql -U user -d dbat  # Wejdź do PostgreSQL (wartości z .env.example)
 ```
+
+### Health checki
+
+```bash
+curl http://localhost:4000/health/live    # 200, dopóki proces działa
+curl http://localhost:4000/health/ready   # 200 albo 503, gdy baza jest nieosiągalna
+```
+
+W Windows PowerShell 5.1 `curl` to alias `Invoke-WebRequest`; użyj `curl.exe` (dostępny w Windows 10+) albo `Invoke-RestMethod http://localhost:4000/health/ready`.
 
 ### Redis CLI (przydatne komendy w kontenerze)
 
@@ -1838,4 +2200,4 @@ DBSIZE                    # Liczba kluczy
 
 ---
 
-> **Powodzenia w rozwijaniu Assetfolio!** Jeśli masz pytania, sprawdź Swagger (`/api/docs`), testy jednostkowe (to świetna dokumentacja przez przykład), lub przeczytaj ten poradnik ponownie.
+> **Powodzenia w rozwijaniu Assetfolio!** Jeśli masz pytania, sprawdź Swagger (`/api/docs`), testy i stories Storybooka (to świetna dokumentacja przez przykład), lub przeczytaj ten poradnik ponownie.
