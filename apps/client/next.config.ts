@@ -3,22 +3,25 @@ import { existsSync } from "fs";
 import { resolve } from "path";
 import { config as dotenvConfig } from "dotenv";
 
-// E2E runs must be hermetic: use the committed fake config instead of a developer's real .env
-const envCandidates =
-  process.env.E2E === "true"
-    ? [resolve(process.cwd(), ".env.e2e")]
-    : [resolve(process.cwd(), "../../.env"), resolve(process.cwd(), ".env")];
+const isE2E = process.env.E2E === "true";
 
-// Load root .env (single source for all env vars)
+// E2E runs must be hermetic: use the committed fake config instead of a developer's real .env
+const envCandidates = isE2E
+  ? [resolve(process.cwd(), ".env.e2e")]
+  : [resolve(process.cwd(), "../../.env"), resolve(process.cwd(), ".env")];
+
+// Load root .env (single source for all env vars).
+// In E2E mode the fake values must win over anything already in the environment – e.g. protected
+// GitLab CI variables (real API URL / Cognito ids) injected into every job on master.
 const envPath = envCandidates.find((p) => existsSync(p));
 if (envPath) {
-  dotenvConfig({ path: envPath });
+  dotenvConfig({ path: envPath, override: isE2E });
 }
 
 const nextConfig: NextConfig = {
   output: 'standalone',
   // Keep E2E builds apart so they never overwrite the regular dev/prod output
-  distDir: process.env.E2E === "true" ? ".next-e2e" : ".next",
+  distDir: isE2E ? ".next-e2e" : ".next",
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? 'http://localhost:4000',
     NEXT_PUBLIC_AWS_COGNITO_REGION: process.env.AWS_COGNITO_REGION,
