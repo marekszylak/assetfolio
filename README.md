@@ -1,5 +1,8 @@
 # Assetfolio
 
+[![CI](https://github.com/marekszylak/assetfolio/actions/workflows/ci.yml/badge.svg)](https://github.com/marekszylak/assetfolio/actions/workflows/ci.yml)
+[![GitLab pipeline](https://gitlab.com/marek.szylak/assetfolio/badges/master/pipeline.svg)](https://gitlab.com/marek.szylak/assetfolio/-/pipelines)
+
 Portfolio and asset management application. Users sign in (email or Google via AWS Cognito), create portfolios, add assets (stocks, crypto, cash, precious metals), see live prices and explore their allocation in accessible D3 charts – in English or Polish, light or dark theme.
 
 **Runs locally in three commands without any AWS account** (local demo sign-in, seeded data) – see [Quick start](#quick-start).
@@ -11,7 +14,7 @@ Portfolio and asset management application. Users sign in (email or Google via A
 - **Testing pyramid** – 47 client unit tests (incl. jest-axe), 82 API unit + 15 HTTP e2e tests, 15 Storybook stories tested in a real browser, 29 hermetic Cypress E2E tests (stateful API stub, fake Cognito session).
 - **Security gates in CI** – Gitleaks, Semgrep, Trivy (lockfile + images), Checkov; findings were fixed, not suppressed (XSS in chart tooltips, unverified TLS to RDS, critical/high CVEs).
 - **Resilient pricing layer** – Redis stale-while-revalidate cache, sliding-window rate limiter, graceful degradation when Redis is down.
-- **Production delivery** – multi-stage non-root Docker images with healthchecks, GitLab CI/CD with a scan stage before deploy, Storybook on GitLab Pages, AWS infrastructure in Terraform.
+- **Production delivery** – multi-stage non-root Docker images with healthchecks, the same CI/CD pipeline on GitLab CI and GitHub Actions with a scan stage before deploy, Storybook on GitLab / GitHub Pages, AWS infrastructure in Terraform.
 
 ## Architecture
 
@@ -38,7 +41,7 @@ flowchart LR
 | Cache / pricing | Redis 7 (ioredis), stale-while-revalidate, rate limiting |
 | Testing | Jest, Testing Library, jest-axe, Supertest, Cypress + cypress-axe, Vitest + Playwright (Storybook) |
 | Tooling | Storybook 10 (a11y addon), ESLint, Prettier |
-| DevOps & security | Docker, Docker Compose, GitLab CI/CD, Terraform (AWS), Checkov, Trivy, Semgrep, Gitleaks |
+| DevOps & security | Docker, Docker Compose, GitLab CI/CD, GitHub Actions, Terraform (AWS), Checkov, Trivy, Semgrep, Gitleaks |
 
 ## Project Structure
 
@@ -142,7 +145,7 @@ Target: **WCAG 2.2 level AA**.
 | Gate (CI job) | Tool | Policy |
 | --- | --- | --- |
 | `security:secrets` | Gitleaks | Whole git history; reviewed false positives in `.gitleaksignore` |
-| `security:sast` | Semgrep (TypeScript, Node, React, Next.js, JWT, Dockerfile rules) | Fails on WARNING+; GitLab SAST report |
+| `security:sast` | Semgrep (TypeScript, Node, React, Next.js, JWT, Dockerfile rules) | Fails on WARNING+; GitLab SAST report / GitHub code scanning (SARIF) |
 | `security:dependencies` | Trivy | Fails on fixable HIGH/CRITICAL CVEs in `pnpm-lock.yaml` and Dockerfile misconfigurations |
 | `security:images` | Trivy | Scans the exact images before deploy; fails on fixable HIGH/CRITICAL |
 | `infra:checkov` | Checkov | Terraform policies; documented inline skips only |
@@ -153,7 +156,7 @@ Transitive CVE fixes that upstream packages have not shipped yet are pinned in `
 ## Infrastructure & delivery
 
 - **Docker** – multi-stage images, non-root users, `HEALTHCHECK`s; Compose stacks wait for healthy dependencies.
-- **GitLab CI/CD** – lint & type-check, unit / API e2e / Cypress / Storybook a11y tests with coverage, security scans (see above), Terraform `fmt` + `validate` + Checkov, Storybook published to GitLab Pages, images pushed to the registry, manual production deploy with `docker compose up --wait`.
+- **CI/CD on two platforms** – GitLab is the primary remote ([`.gitlab-ci.yml`](.gitlab-ci.yml)); every commit is push-mirrored to GitHub, where [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same jobs with the same pinned tool versions and gates: lint & type-check, unit / API e2e / Cypress / Storybook a11y tests with coverage, security scans (see above), Terraform `fmt` + `validate` + Checkov, Storybook published to Pages, images pushed to the platform registry (GitLab Container Registry / GHCR), production deploy behind a manual approval with `docker compose up --wait`.
 - **Terraform** – see [`infra/terraform`](infra/terraform/README.md): VPC with private DB subnets, EC2 (IMDSv2, SSM), RDS (encrypted, TLS-only, Secrets Manager password), Cognito, CloudWatch alarms.
 
 ## Pricing API Limits & Cache Strategy

@@ -307,6 +307,7 @@ assetfolio/                        ← Monorepo root
 ├── docker-compose.yml             ← Local dev services (PostgreSQL + Redis; extra tools behind a profile)
 ├── docker-compose.ec2.yml         ← Production on EC2 (prebuilt images from the registry)
 ├── docker-compose.prod.yml        ← Self-contained production stack built from source
+├── .github/workflows/ci.yml       ← same pipeline on GitHub Actions
 ├── .gitlab-ci.yml                 ← CI/CD pipeline (tests, security scans, build, deploy)
 ├── .gitleaksignore                ← Reviewed Gitleaks false positives
 ├── turbo.json                     ← Turborepo configuration
@@ -872,6 +873,19 @@ The pipeline is defined in `.gitlab-ci.yml`. It runs for merge requests and for 
 | `deploy:production` | deploy | master, **manual** | SSH to the EC2 host, `docker compose -f docker-compose.ec2.yml ... pull api client`, then `up -d --wait` |
 
 `up -d --wait` returns only when the containers report healthy (Docker HEALTHCHECKs, see 4.13), so a deploy that does not come up fails the job.
+
+**GitHub Actions mirror.** GitLab is the primary remote; a GitLab push mirror copies every branch to [github.com/marekszylak/assetfolio](https://github.com/marekszylak/assetfolio), where `.github/workflows/ci.yml` runs the same jobs (same names, pinned tool images and gates). It runs on pull requests to `master` and on pushes to `master` / `develop`. Platform-specific parts:
+
+| GitLab CI | GitHub Actions |
+|-----------|----------------|
+| GitLab Container Registry, `CI_REGISTRY_*` | GHCR (`ghcr.io/marekszylak/assetfolio/{api,client}`), built-in `GITHUB_TOKEN` |
+| Protected CI/CD variables | Repository **Variables** (`NEXT_PUBLIC_*`, `AWS_COGNITO_*` – public build-time values) and **Secrets** (`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`) |
+| GitLab SAST report | Semgrep and Gitleaks SARIF in **Security → Code scanning** |
+| GitLab Pages | GitHub Pages (`actions/deploy-pages`, Settings → Pages → Source: GitHub Actions) |
+| `when: manual` deploy | `production` environment with a required reviewer |
+| `rules: changes: infra/**` | `dorny/paths-filter` |
+
+The GitHub deploy exports `ASSETFOLIO_API_IMAGE` / `ASSETFOLIO_CLIENT_IMAGE` pointing at the GHCR images of the deployed commit; these override `.env.production`, so either platform can deploy without editing the host.
 
 ### 4.16 Infrastructure as Code: Terraform
 

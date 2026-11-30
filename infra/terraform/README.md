@@ -57,7 +57,7 @@ terraform output -raw db_endpoint
 
 ## Quality gates
 
-Run locally or in CI (`infra:*` jobs in `.gitlab-ci.yml`):
+Run locally or in CI (`infra:*` jobs in `.gitlab-ci.yml` and `.github/workflows/ci.yml`):
 
 ```bash
 terraform fmt -check -recursive

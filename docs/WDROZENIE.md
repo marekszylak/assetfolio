@@ -1100,6 +1100,21 @@ Fałszywy alarm Gitleaks dopisuj do `.gitleaksignore` (odcisk `<commit>:<plik>:<
 
 ---
 
+### 4.5 Opcjonalnie: lustro na GitHubie z GitHub Actions
+
+Głównym repo zostaje GitLab. Push mirror utrzymuje [GitHuba](https://github.com/marekszylak/assetfolio) w synchronizacji, a `.github/workflows/ci.yml` uruchamia tam ten sam pipeline (nazwy jobów, wersje narzędzi i progi bramek są takie same jak w `.gitlab-ci.yml`).
+
+1. **Mirror** – na GitHubie utwórz fine-grained token (*tylko to repozytorium*, **Contents: Read and write**, **Workflows: Read and write**). Na GitLabie: **Settings → Repository → Mirroring repositories** → URL `https://github.com/marekszylak/assetfolio.git`, kierunek **Push**, uwierzytelnianie **Username and Password** (login GitHuba + token), opcja **Mirror only protected branches** wyłączona. Od tej pory każdy push i każdy zmergowany MR trafia na GitHuba i uruchamia Actions.
+2. **Pages** – **Settings → Pages → Source: GitHub Actions**. Storybook jest publikowany z `master` pod `https://marekszylak.github.io/assetfolio/`.
+3. **Variables** (**Settings → Secrets and variables → Actions → Variables**) – `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `AWS_COGNITO_REGION`, `AWS_COGNITO_USER_POOL_ID`, `AWS_COGNITO_CLIENT_ID`, `AWS_COGNITO_DOMAIN`, opcjonalnie `APP_DIR` (domyślnie `/home/ubuntu/assetfolio`). Te wartości i tak trafiają do bundla w przeglądarce, więc nie są sekretami.
+4. **Secrets** – `EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER` (te same wartości co na GitLabie).
+5. **Środowisko** – **Settings → Environments → New environment `production`**, dodaj siebie w **Required reviewers**. Job `deploy:production` czeka na Twoje zatwierdzenie, tak jak ręczny job na GitLabie.
+6. **Ochrona gałęzi** (opcjonalnie) – wymagaj zielonych checków `test:*` i `security:*` przed merge'em do `master`.
+
+Rejestr: obrazy trafiają do GHCR jako `ghcr.io/marekszylak/assetfolio/api` i `.../client`, z tagiem 8-znakowego SHA commita i `latest`, przez wbudowany `GITHUB_TOKEN` (nic nie trzeba tworzyć). Job deploy loguje się na EC2 tym samym krótkotrwałym tokenem i eksportuje `ASSETFOLIO_API_IMAGE` / `ASSETFOLIO_CLIENT_IMAGE` dla wdrażanego commita. Mają one pierwszeństwo przed `.env.production`, więc serwer nie musi wiedzieć, która platforma zbudowała obrazy. Wygrywa ostatni deploy, dlatego zatwierdzaj wdrożenia produkcyjne na jednej platformie naraz.
+
+---
+
 ## Faza 5: EC2 (Serwer aplikacji)
 
 Jak w `DEPLOYMENT.md` używamy **Ubuntu Server 24.04 LTS** (Canonical, AMI oficjalna). To samo `t2.micro` kosztuje tyle samo co Amazon Linux; Ubuntu ma najszerszą bazę tutoriali Dockera i DevOps.

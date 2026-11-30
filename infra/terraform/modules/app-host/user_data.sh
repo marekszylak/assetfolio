@@ -1,6 +1,6 @@
 #!/bin/bash
 # Bootstraps the app host: Docker Engine + Compose plugin. The application itself is
-# deployed by GitLab CI (docker compose -f docker-compose.ec2.yml pull && up -d).
+# deployed by CI (GitLab CI or GitHub Actions) (docker compose -f docker-compose.ec2.yml pull && up -d).
 set -euo pipefail
 
 dnf update -y
