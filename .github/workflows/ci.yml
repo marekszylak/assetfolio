@@ -1,0 +1,331 @@
+# GitHub Actions mirror of .gitlab-ci.yml – same jobs, same pinned tool versions, same gates.
+# GitLab stays the primary remote; GitHub receives the same commits (GitLab push mirror) and runs this workflow.
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+  # Only the e2e job needs the Cypress binary
+  CYPRESS_INSTALL_BINARY: "0"
+  TERRAFORM_IMAGE: hashicorp/terraform:1.16.7
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.8
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  SEMGREP_IMAGE: semgrep/semgrep:1.184.0
+  TRIVY_IMAGE: aquasec/trivy:0.76.1
+
+jobs:
+  # ─── TEST ─────────────────────────────────────────────
+  lint:
+    name: test:lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # Prisma client lives in gitignored src/generated – ESLint/typecheck needs it
+      - run: (cd apps/api && npx prisma generate)
+      - run: pnpm lint
+      - run: pnpm --filter client check-types
+      - run: pnpm --filter client check-types:e2e
+
+  test-api:
+    name: test:api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: (cd apps/api && npx prisma generate)
+      - run: pnpm --filter api exec jest --ci --coverage --coverageReporters=text --coverageReporters=text-summary --coverageReporters=lcov
+      - run: pnpm --filter api test:e2e --ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: api-coverage, path: apps/api/coverage/, retention-days: 7, if-no-files-found: ignore }
+
+  test-client:
+    name: test:client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: (cd apps/api && npx prisma generate)
+      - name: Jest with coverage
+        run: |
+          set -o pipefail
+          pnpm --filter client exec jest --ci --coverage --coverageReporters=text-summary --coverageReporters=cobertura | tee jest-client.log
+          { echo '### Client unit test coverage'; echo '```'; grep -E '^(Statements|Branches|Functions|Lines)' jest-client.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: client-coverage, path: apps/client/coverage/, retention-days: 7, if-no-files-found: ignore }
+
+  # Full user journeys in a real browser against a production build; API is stubbed with cy.intercept
+  e2e:
+    name: test:e2e
+    runs-on: ubuntu-latest
+    container: cypress/included:15.21.1
+    env:
+      # Binary is preinstalled in the image
+      CYPRESS_INSTALL_BINARY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable && corepack prepare pnpm@9.0.0 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter client test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: cypress-screenshots, path: apps/client/cypress/screenshots/, retention-days: 7, if-no-files-found: ignore }
+
+  # Renders every Storybook story in Chromium, runs its play function and fails on any axe WCAG A/AA violation
+  storybook-a11y:
+    name: test:storybook-a11y
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      # Playwright images ship Node without corepack
+      - run: npm install -g pnpm@9.0.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter client test:storybook
+
+  # ─── SECURITY ─────────────────────────────────────────
+  # Secrets in the whole git history (reviewed false positives live in .gitleaksignore)
+  secrets:
+    name: security:secrets
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
+          "$GITLEAKS_IMAGE" git . --redact --no-banner --report-format sarif --report-path gitleaks.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        continue-on-error: true
+        with: { sarif_file: gitleaks.sarif, category: gitleaks }
+
+  # SAST for TypeScript / Node / React / Next.js / JWT / Dockerfiles; blocks on WARNING and above
+  sast:
+    name: security:sast
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src -e SEMGREP_SEND_METRICS=off "$SEMGREP_IMAGE"
+          semgrep scan
+          --config p/typescript --config p/nodejsscan --config p/react --config p/nextjs
+          --config p/jwt --config p/dockerfile
+          --severity WARNING --severity ERROR --error
+          --sarif --output semgrep.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('semgrep.sarif') != ''
+        continue-on-error: true
+        with: { sarif_file: semgrep.sarif, category: semgrep }
+
+  # Known CVEs in the lockfile (prod + dev) and misconfigurations in Dockerfiles / compose
+  dependencies:
+    name: security:dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .trivycache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Trivy (gate)
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src -e TRIVY_CACHE_DIR=/src/.trivycache "$TRIVY_IMAGE"
+          fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed
+          --skip-dirs infra --skip-dirs .trivycache --exit-code 1 .
+      # Full report (all severities) for reviewers – never fails the job
+      - name: Trivy (full report)
+        if: always()
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src -e TRIVY_CACHE_DIR=/src/.trivycache "$TRIVY_IMAGE"
+          fs --scanners vuln --format json --output trivy-fs.json --skip-dirs infra --skip-dirs .trivycache .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trivy-fs, path: trivy-fs.json, retention-days: 30, if-no-files-found: ignore }
+
+  # ─── INFRA (only when infra/ changes) ─────────────────
+  changes:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: read }
+    outputs:
+      infra: ${{ steps.filter.outputs.infra }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            infra:
+              - 'infra/**'
+
+  infra-validate:
+    name: infra:validate
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          tf() { docker run --rm -v "$PWD:/src" -w /src/infra/terraform "$TERRAFORM_IMAGE" "$@"; }
+          tf fmt -check -recursive
+          tf init -backend=false -input=false
+          tf validate
+
+  infra-checkov:
+    name: infra:checkov
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE" -d infra/terraform --framework terraform --compact --quiet
+
+  # ─── BUILD ────────────────────────────────────────────
+  build-storybook:
+    name: build:storybook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter client build-storybook
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with: { path: apps/client/storybook-static }
+
+  build-images:
+    name: build:${{ matrix.app }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [lint, test-api, test-client, e2e, storybook-a11y, secrets, sast, dependencies]
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    strategy:
+      matrix:
+        app: [api, client]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push
+        env:
+          # Public build-time values (baked into the browser bundle) – repository Variables, not Secrets
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          AWS_COGNITO_REGION: ${{ vars.AWS_COGNITO_REGION }}
+          AWS_COGNITO_USER_POOL_ID: ${{ vars.AWS_COGNITO_USER_POOL_ID }}
+          AWS_COGNITO_CLIENT_ID: ${{ vars.AWS_COGNITO_CLIENT_ID }}
+          AWS_COGNITO_DOMAIN: ${{ vars.AWS_COGNITO_DOMAIN }}
+        run: |
+          IMAGE="$IMAGE_PREFIX/${{ matrix.app }}"
+          TAG="${GITHUB_SHA::8}"
+          ARGS=()
+          if [ "${{ matrix.app }}" = client ]; then
+            for v in NEXT_PUBLIC_API_URL NEXT_PUBLIC_APP_URL AWS_COGNITO_REGION AWS_COGNITO_USER_POOL_ID AWS_COGNITO_CLIENT_ID AWS_COGNITO_DOMAIN; do
+              ARGS+=(--build-arg "$v=${!v}")
+            done
+          fi
+          docker build -f "apps/${{ matrix.app }}/Dockerfile" "${ARGS[@]}" -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"
+
+  # ─── SCAN ─────────────────────────────────────────────
+  # Scans the exact images that will be deployed (OS packages + node_modules); blocks the deploy
+  images:
+    name: security:images
+    needs: build-images
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: read }
+    steps:
+      - uses: actions/cache@v4
+        with:
+          path: .trivycache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - run: |
+          for app in api client; do
+            docker run --rm -v "$PWD/.trivycache:/cache" -e TRIVY_CACHE_DIR=/cache \
+              -e TRIVY_USERNAME="${{ github.actor }}" -e TRIVY_PASSWORD="${{ secrets.GITHUB_TOKEN }}" \
+              "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              "$IMAGE_PREFIX/$app:${GITHUB_SHA::8}"
+          done
+
+  # ─── DEPLOY ───────────────────────────────────────────
+  # Publishes the component library to GitHub Pages
+  pages:
+    needs: build-storybook
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  # Manual gate = required reviewer on the "production" environment (Settings → Environments)
+  deploy:
+    name: deploy:production
+    needs: images
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: read }
+    environment:
+      name: production
+      url: https://assetfolio.site
+    env:
+      # Ubuntu host from docs/DEPLOYMENT.md; Terraform-provisioned AL2023 hosts use /home/ec2-user/assetfolio
+      APP_DIR: ${{ vars.APP_DIR || '/home/ubuntu/assetfolio' }}
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with: { ssh-private-key: "${{ secrets.EC2_SSH_KEY }}" }
+      - run: ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+      # Unquoted EOF – variables expand on the runner, not on EC2. The image vars override .env.production,
+      # so this deploys the exact commit that was just built and scanned on GitHub (GHCR).
+      - run: |
+          TAG="${GITHUB_SHA::8}"
+          ssh "$EC2_USER@$EC2_HOST" bash -s << EOF
+          set -e
+          cd "$APP_DIR"
+          git pull origin master
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          export ASSETFOLIO_API_IMAGE=$IMAGE_PREFIX/api:$TAG
+          export ASSETFOLIO_CLIENT_IMAGE=$IMAGE_PREFIX/client:$TAG
+          docker compose -f docker-compose.ec2.yml --env-file .env.production pull api client
+          docker compose -f docker-compose.ec2.yml --env-file .env.production up -d --wait
+          docker image prune -f
+          docker logout ghcr.io
+          EOF
