@@ -307,6 +307,7 @@ assetfolio/                        ← Root monorepo
 ├── docker-compose.yml             ← Serwisy do lokalnego developmentu (PostgreSQL + Redis; narzędzia za profilem)
 ├── docker-compose.ec2.yml         ← Produkcja na EC2 (gotowe obrazy z registry)
 ├── docker-compose.prod.yml        ← Samodzielny stack produkcyjny budowany ze źródeł
+├── .github/workflows/ci.yml       ← ten sam pipeline na GitHub Actions
 ├── .gitlab-ci.yml                 ← Pipeline CI/CD (testy, skany bezpieczeństwa, build, deploy)
 ├── .gitleaksignore                ← Zweryfikowane false positive'y Gitleaks
 ├── turbo.json                     ← Konfiguracja Turborepo
@@ -872,6 +873,19 @@ Pipeline jest zdefiniowany w `.gitlab-ci.yml`. Uruchamia się dla merge request�
 | `deploy:production` | deploy | master, **ręcznie** | SSH na hosta EC2, `docker compose -f docker-compose.ec2.yml ... pull api client`, potem `up -d --wait` |
 
 `up -d --wait` kończy się dopiero, gdy kontenery zgłoszą stan healthy (HEALTHCHECK-i Dockera, zob. 4.13), więc deploy, który nie wstanie, oblewa job.
+
+**Lustro na GitHub Actions.** Głównym repo jest GitLab, a push mirror GitLaba kopiuje każdą gałąź na [github.com/marekszylak/assetfolio](https://github.com/marekszylak/assetfolio), gdzie `.github/workflows/ci.yml` uruchamia te same joby (te same nazwy, przypięte obrazy narzędzi i progi bramek). Workflow działa dla pull requestów do `master` i pushy na `master` / `develop`. Różnice między platformami:
+
+| GitLab CI | GitHub Actions |
+|-----------|----------------|
+| GitLab Container Registry, `CI_REGISTRY_*` | GHCR (`ghcr.io/marekszylak/assetfolio/{api,client}`), wbudowany `GITHUB_TOKEN` |
+| Chronione zmienne CI/CD | **Variables** repozytorium (`NEXT_PUBLIC_*`, `AWS_COGNITO_*` – publiczne wartości z builda) i **Secrets** (`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`) |
+| Raport SAST GitLaba | SARIF z Semgrepa i Gitleaksa w **Security → Code scanning** |
+| GitLab Pages | GitHub Pages (`actions/deploy-pages`, Settings → Pages → Source: GitHub Actions) |
+| Deploy z `when: manual` | Środowisko `production` z wymaganym zatwierdzającym |
+| `rules: changes: infra/**` | `dorny/paths-filter` |
+
+Deploy z GitHuba eksportuje `ASSETFOLIO_API_IMAGE` / `ASSETFOLIO_CLIENT_IMAGE` wskazujące obrazy wdrażanego commita w GHCR. Mają one pierwszeństwo przed `.env.production`, więc każda z platform może wdrożyć aplikację bez zmian na serwerze.
 
 ### 4.16 Infrastruktura jako kod: Terraform
 

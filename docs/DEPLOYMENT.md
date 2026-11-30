@@ -997,6 +997,21 @@ You could switch `docker-compose.ec2.yml` back to `build:` blocks — **not reco
 
 ---
 
+### 4.6 Optional: GitHub mirror with GitHub Actions
+
+GitLab stays the primary remote. A push mirror keeps [GitHub](https://github.com/marekszylak/assetfolio) in sync, and `.github/workflows/ci.yml` runs the same pipeline there (job names, tool versions and gates match `.gitlab-ci.yml`).
+
+1. **Mirror** – on GitHub create a fine-grained token (*this repository only*, **Contents: Read and write**, **Workflows: Read and write**). On GitLab: **Settings → Repository → Mirroring repositories** → URL `https://github.com/marekszylak/assetfolio.git`, direction **Push**, authentication **Username and Password** (your GitHub login + the token), tick **Mirror only protected branches** off. Every push and every merged MR now reaches GitHub and triggers Actions.
+2. **Pages** – **Settings → Pages → Source: GitHub Actions**. Storybook is published from `master` to `https://marekszylak.github.io/assetfolio/`.
+3. **Variables** (**Settings → Secrets and variables → Actions → Variables**) – `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `AWS_COGNITO_REGION`, `AWS_COGNITO_USER_POOL_ID`, `AWS_COGNITO_CLIENT_ID`, `AWS_COGNITO_DOMAIN`; optional `APP_DIR` (default `/home/ubuntu/assetfolio`). These end up in the browser bundle, so they are not secrets.
+4. **Secrets** – `EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER` (same values as on GitLab).
+5. **Environment** – **Settings → Environments → New environment `production`**, add yourself under **Required reviewers**. The `deploy:production` job waits for your approval, like the manual job on GitLab.
+6. **Branch protection** (optional) – require the `test:*` and `security:*` checks before merging into `master`.
+
+Registry: images go to GHCR as `ghcr.io/marekszylak/assetfolio/api` and `.../client`, tagged with the 8-character commit SHA and `latest`, using the built-in `GITHUB_TOKEN` (nothing to create). The deploy job logs in on the EC2 host with the same short-lived token and exports `ASSETFOLIO_API_IMAGE` / `ASSETFOLIO_CLIENT_IMAGE` for the deployed commit; they take precedence over `.env.production`, so the host does not need to know which platform built the images. Whichever platform deployed last wins – approve production deploys on one platform at a time.
+
+---
+
 ## Phase 5: EC2 (Application Server)
 
 This guide uses **Ubuntu Server 24.04 LTS** (official Canonical AMI). Instance pricing is the same as Amazon Linux; Ubuntu tends to match the largest set of Docker and community tutorials, which keeps copy-paste examples consistent.

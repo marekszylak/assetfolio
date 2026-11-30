@@ -12,7 +12,7 @@ const envCandidates = isE2E
 
 // Load root .env (single source for all env vars).
 // In E2E mode the fake values must win over anything already in the environment – e.g. protected
-// GitLab CI variables (real API URL / Cognito ids) injected into every job on master.
+// CI variables (real API URL / Cognito ids) – protected GitLab variables on master, GitHub repository Variables everywhere.
 const envPath = envCandidates.find((p) => existsSync(p));
 if (envPath) {
   dotenvConfig({ path: envPath, override: isE2E });
